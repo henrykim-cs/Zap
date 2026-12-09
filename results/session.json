@@ -1,0 +1,2719 @@
+{
+ "recorded_at": "2026-12-09",
+ "machine": {
+  "cpus": 2,
+  "kernel": "6.18.44-fc-v1422"
+ },
+ "listen": "0.0.0.0:9200",
+ "config": {
+  "io_threads": 4,
+  "workers": 0,
+  "work_us": 0,
+  "block_us": 0,
+  "max_frame": 1048576,
+  "high_water": 4194304,
+  "chunk_size": 16384,
+  "worker_queue": 65536
+ },
+ "phases": [
+  "Idle",
+  "1,000 connections",
+  "5,000 connections",
+  "10,000 connections",
+  "200 connections, pipeline 16",
+  "Idle"
+ ],
+ "samples": [
+  {
+   "t": 0.0,
+   "up": 0.03,
+   "phase": 0,
+   "active": 0,
+   "messages": 0,
+   "bytes_in": 0,
+   "bytes_out": 0,
+   "accepted": 0,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 0,
+   "worker_queue_depth": 0,
+   "rss_bytes": 3940352,
+   "peak_rss_bytes": 3940352,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "t": 1.002,
+   "up": 1.04,
+   "phase": 0,
+   "active": 0,
+   "messages": 0,
+   "bytes_in": 0,
+   "bytes_out": 0,
+   "accepted": 0,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 0,
+   "worker_queue_depth": 0,
+   "rss_bytes": 4005888,
+   "peak_rss_bytes": 4005888,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "t": 2.002,
+   "up": 2.04,
+   "phase": 0,
+   "active": 0,
+   "messages": 0,
+   "bytes_in": 0,
+   "bytes_out": 0,
+   "accepted": 0,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 0,
+   "worker_queue_depth": 0,
+   "rss_bytes": 4005888,
+   "peak_rss_bytes": 4005888,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "t": 3.003,
+   "up": 3.04,
+   "phase": 0,
+   "active": 0,
+   "messages": 0,
+   "bytes_in": 0,
+   "bytes_out": 0,
+   "accepted": 0,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 0,
+   "worker_queue_depth": 0,
+   "rss_bytes": 4005888,
+   "peak_rss_bytes": 4005888,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "t": 4.002,
+   "up": 4.04,
+   "phase": 1,
+   "active": 0,
+   "messages": 0,
+   "bytes_in": 0,
+   "bytes_out": 0,
+   "accepted": 0,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 0,
+   "worker_queue_depth": 0,
+   "rss_bytes": 4005888,
+   "peak_rss_bytes": 4005888,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "t": 5.005,
+   "up": 5.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 144410,
+   "bytes_in": 9819880,
+   "bytes_out": 9819880,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5251072,
+   "peak_rss_bytes": 5251072,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     36530
+    ],
+    [
+     250,
+     36219
+    ],
+    [
+     250,
+     35962
+    ],
+    [
+     250,
+     35699
+    ]
+   ]
+  },
+  {
+   "t": 6.005,
+   "up": 6.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 324179,
+   "bytes_in": 22044172,
+   "bytes_out": 22043968,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     80164
+    ],
+    [
+     250,
+     80837
+    ],
+    [
+     250,
+     80976
+    ],
+    [
+     250,
+     82221
+    ]
+   ]
+  },
+  {
+   "t": 7.002,
+   "up": 7.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 486731,
+   "bytes_in": 33097708,
+   "bytes_out": 33097708,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     120063
+    ],
+    [
+     250,
+     121088
+    ],
+    [
+     250,
+     122011
+    ],
+    [
+     250,
+     123594
+    ]
+   ]
+  },
+  {
+   "t": 8.002,
+   "up": 8.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 634086,
+   "bytes_in": 43117848,
+   "bytes_out": 43117780,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     157062
+    ],
+    [
+     250,
+     157565
+    ],
+    [
+     250,
+     158279
+    ],
+    [
+     250,
+     161180
+    ]
+   ]
+  },
+  {
+   "t": 9.004,
+   "up": 9.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 768746,
+   "bytes_in": 52274728,
+   "bytes_out": 52274728,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     191555
+    ],
+    [
+     250,
+     192085
+    ],
+    [
+     250,
+     189442
+    ],
+    [
+     250,
+     195692
+    ]
+   ]
+  },
+  {
+   "t": 10.002,
+   "up": 10.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 940834,
+   "bytes_in": 63976712,
+   "bytes_out": 63976576,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     235510
+    ],
+    [
+     250,
+     236002
+    ],
+    [
+     250,
+     229704
+    ],
+    [
+     250,
+     239618
+    ]
+   ]
+  },
+  {
+   "t": 11.002,
+   "up": 11.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 1110256,
+   "bytes_in": 75497408,
+   "bytes_out": 75497408,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     278141
+    ],
+    [
+     250,
+     279571
+    ],
+    [
+     250,
+     269771
+    ],
+    [
+     250,
+     282773
+    ]
+   ]
+  },
+  {
+   "t": 12.004,
+   "up": 12.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 1275069,
+   "bytes_in": 86704692,
+   "bytes_out": 86704692,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     318983
+    ],
+    [
+     250,
+     321804
+    ],
+    [
+     250,
+     311752
+    ],
+    [
+     250,
+     322530
+    ]
+   ]
+  },
+  {
+   "t": 13.002,
+   "up": 13.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 1403879,
+   "bytes_in": 95463772,
+   "bytes_out": 95463772,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     351553
+    ],
+    [
+     250,
+     353966
+    ],
+    [
+     250,
+     343791
+    ],
+    [
+     250,
+     354569
+    ]
+   ]
+  },
+  {
+   "t": 14.002,
+   "up": 14.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 1564332,
+   "bytes_in": 106374576,
+   "bytes_out": 106374576,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     392025
+    ],
+    [
+     250,
+     392950
+    ],
+    [
+     250,
+     384675
+    ],
+    [
+     250,
+     394682
+    ]
+   ]
+  },
+  {
+   "t": 15.004,
+   "up": 15.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 1726673,
+   "bytes_in": 117413764,
+   "bytes_out": 117413764,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     432445
+    ],
+    [
+     250,
+     434320
+    ],
+    [
+     250,
+     425298
+    ],
+    [
+     250,
+     434610
+    ]
+   ]
+  },
+  {
+   "t": 16.002,
+   "up": 16.04,
+   "phase": 1,
+   "active": 1000,
+   "messages": 1897854,
+   "bytes_in": 129054072,
+   "bytes_out": 129054072,
+   "accepted": 1000,
+   "closed": 0,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5255168,
+   "peak_rss_bytes": 5255168,
+   "threads": 6,
+   "loops": [
+    [
+     250,
+     473978
+    ],
+    [
+     250,
+     477533
+    ],
+    [
+     250,
+     468048
+    ],
+    [
+     250,
+     478295
+    ]
+   ]
+  },
+  {
+   "t": 17.002,
+   "up": 17.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 2010651,
+   "bytes_in": 136724268,
+   "bytes_out": 136724268,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     502321
+    ],
+    [
+     1250,
+     505849
+    ],
+    [
+     1250,
+     495914
+    ],
+    [
+     1250,
+     506567
+    ]
+   ]
+  },
+  {
+   "t": 18.002,
+   "up": 18.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 2165835,
+   "bytes_in": 147276780,
+   "bytes_out": 147276780,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     541020
+    ],
+    [
+     1250,
+     544781
+    ],
+    [
+     1250,
+     534616
+    ],
+    [
+     1250,
+     545418
+    ]
+   ]
+  },
+  {
+   "t": 19.003,
+   "up": 19.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 2308231,
+   "bytes_in": 156959708,
+   "bytes_out": 156959708,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     576490
+    ],
+    [
+     1250,
+     580457
+    ],
+    [
+     1250,
+     570116
+    ],
+    [
+     1250,
+     581168
+    ]
+   ]
+  },
+  {
+   "t": 20.005,
+   "up": 20.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 2442952,
+   "bytes_in": 166120736,
+   "bytes_out": 166120668,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     610283
+    ],
+    [
+     1250,
+     614222
+    ],
+    [
+     1250,
+     603822
+    ],
+    [
+     1250,
+     614625
+    ]
+   ]
+  },
+  {
+   "t": 21.002,
+   "up": 21.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 2581301,
+   "bytes_in": 175528468,
+   "bytes_out": 175528468,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     644918
+    ],
+    [
+     1250,
+     648829
+    ],
+    [
+     1250,
+     638504
+    ],
+    [
+     1250,
+     649050
+    ]
+   ]
+  },
+  {
+   "t": 22.002,
+   "up": 22.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 2727159,
+   "bytes_in": 185446812,
+   "bytes_out": 185446812,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     681189
+    ],
+    [
+     1250,
+     685255
+    ],
+    [
+     1250,
+     675047
+    ],
+    [
+     1250,
+     685668
+    ]
+   ]
+  },
+  {
+   "t": 23.004,
+   "up": 23.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 2843454,
+   "bytes_in": 193354872,
+   "bytes_out": 193354804,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     710405
+    ],
+    [
+     1250,
+     714149
+    ],
+    [
+     1250,
+     704218
+    ],
+    [
+     1250,
+     714682
+    ]
+   ]
+  },
+  {
+   "t": 24.002,
+   "up": 24.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 2958662,
+   "bytes_in": 201189016,
+   "bytes_out": 201189016,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     739352
+    ],
+    [
+     1250,
+     742953
+    ],
+    [
+     1250,
+     733028
+    ],
+    [
+     1250,
+     743329
+    ]
+   ]
+  },
+  {
+   "t": 25.004,
+   "up": 25.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 3103250,
+   "bytes_in": 211021000,
+   "bytes_out": 211021000,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     775342
+    ],
+    [
+     1250,
+     779199
+    ],
+    [
+     1250,
+     769139
+    ],
+    [
+     1250,
+     779570
+    ]
+   ]
+  },
+  {
+   "t": 26.002,
+   "up": 26.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 3241442,
+   "bytes_in": 220418056,
+   "bytes_out": 220417988,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     809711
+    ],
+    [
+     1250,
+     813134
+    ],
+    [
+     1250,
+     804592
+    ],
+    [
+     1250,
+     814005
+    ]
+   ]
+  },
+  {
+   "t": 27.002,
+   "up": 27.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 3365382,
+   "bytes_in": 228845976,
+   "bytes_out": 228845976,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     840747
+    ],
+    [
+     1250,
+     844376
+    ],
+    [
+     1250,
+     835503
+    ],
+    [
+     1250,
+     844759
+    ]
+   ]
+  },
+  {
+   "t": 28.004,
+   "up": 28.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 3502725,
+   "bytes_in": 238185300,
+   "bytes_out": 238185300,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     875172
+    ],
+    [
+     1250,
+     878845
+    ],
+    [
+     1250,
+     869453
+    ],
+    [
+     1250,
+     879255
+    ]
+   ]
+  },
+  {
+   "t": 29.002,
+   "up": 29.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 3632151,
+   "bytes_in": 246986268,
+   "bytes_out": 246986268,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     907456
+    ],
+    [
+     1250,
+     911104
+    ],
+    [
+     1250,
+     901878
+    ],
+    [
+     1250,
+     911728
+    ]
+   ]
+  },
+  {
+   "t": 30.007,
+   "up": 30.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 3757308,
+   "bytes_in": 255496944,
+   "bytes_out": 255496876,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     938336
+    ],
+    [
+     1250,
+     942545
+    ],
+    [
+     1250,
+     933167
+    ],
+    [
+     1250,
+     943260
+    ]
+   ]
+  },
+  {
+   "t": 31.002,
+   "up": 31.04,
+   "phase": 2,
+   "active": 5000,
+   "messages": 3885492,
+   "bytes_in": 264213456,
+   "bytes_out": 264213456,
+   "accepted": 6000,
+   "closed": 1000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 5898240,
+   "peak_rss_bytes": 5898240,
+   "threads": 6,
+   "loops": [
+    [
+     1250,
+     970431
+    ],
+    [
+     1250,
+     974460
+    ],
+    [
+     1250,
+     965198
+    ],
+    [
+     1250,
+     975403
+    ]
+   ]
+  },
+  {
+   "t": 32.002,
+   "up": 32.03,
+   "phase": 3,
+   "active": 10000,
+   "messages": 3973147,
+   "bytes_in": 270173996,
+   "bytes_out": 270173996,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     992536
+    ],
+    [
+     2500,
+     996185
+    ],
+    [
+     2500,
+     987306
+    ],
+    [
+     2500,
+     997127
+    ]
+   ]
+  },
+  {
+   "t": 33.006,
+   "up": 33.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 4110340,
+   "bytes_in": 279503120,
+   "bytes_out": 279503120,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1026762
+    ],
+    [
+     2500,
+     1030301
+    ],
+    [
+     2500,
+     1021653
+    ],
+    [
+     2500,
+     1031733
+    ]
+   ]
+  },
+  {
+   "t": 34.003,
+   "up": 34.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 4222246,
+   "bytes_in": 287112728,
+   "bytes_out": 287112728,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1055204
+    ],
+    [
+     2500,
+     1058795
+    ],
+    [
+     2500,
+     1049285
+    ],
+    [
+     2500,
+     1058962
+    ]
+   ]
+  },
+  {
+   "t": 35.002,
+   "up": 35.03,
+   "phase": 3,
+   "active": 10000,
+   "messages": 4345889,
+   "bytes_in": 295520452,
+   "bytes_out": 295520316,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1086111
+    ],
+    [
+     2500,
+     1089569
+    ],
+    [
+     2500,
+     1080071
+    ],
+    [
+     2500,
+     1090159
+    ]
+   ]
+  },
+  {
+   "t": 36.003,
+   "up": 36.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 4463636,
+   "bytes_in": 303527248,
+   "bytes_out": 303527248,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1115518
+    ],
+    [
+     2500,
+     1119068
+    ],
+    [
+     2500,
+     1109548
+    ],
+    [
+     2500,
+     1119502
+    ]
+   ]
+  },
+  {
+   "t": 37.01,
+   "up": 37.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 4572764,
+   "bytes_in": 310947952,
+   "bytes_out": 310947816,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1142328
+    ],
+    [
+     2500,
+     1146107
+    ],
+    [
+     2500,
+     1137401
+    ],
+    [
+     2500,
+     1146928
+    ]
+   ]
+  },
+  {
+   "t": 38.002,
+   "up": 38.03,
+   "phase": 3,
+   "active": 10000,
+   "messages": 4677724,
+   "bytes_in": 318085232,
+   "bytes_out": 318085164,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1168808
+    ],
+    [
+     2500,
+     1172058
+    ],
+    [
+     2500,
+     1163832
+    ],
+    [
+     2500,
+     1173026
+    ]
+   ]
+  },
+  {
+   "t": 39.002,
+   "up": 39.03,
+   "phase": 3,
+   "active": 10000,
+   "messages": 4795053,
+   "bytes_in": 326063604,
+   "bytes_out": 326063400,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1198524
+    ],
+    [
+     2500,
+     1201170
+    ],
+    [
+     2500,
+     1193488
+    ],
+    [
+     2500,
+     1201885
+    ]
+   ]
+  },
+  {
+   "t": 40.002,
+   "up": 40.03,
+   "phase": 3,
+   "active": 10000,
+   "messages": 4908910,
+   "bytes_in": 333805880,
+   "bytes_out": 333805744,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1226803
+    ],
+    [
+     2500,
+     1230006
+    ],
+    [
+     2500,
+     1221640
+    ],
+    [
+     2500,
+     1230489
+    ]
+   ]
+  },
+  {
+   "t": 41.003,
+   "up": 41.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 5018358,
+   "bytes_in": 341248344,
+   "bytes_out": 341248276,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1254079
+    ],
+    [
+     2500,
+     1257243
+    ],
+    [
+     2500,
+     1249067
+    ],
+    [
+     2500,
+     1257969
+    ]
+   ]
+  },
+  {
+   "t": 42.002,
+   "up": 42.03,
+   "phase": 3,
+   "active": 10000,
+   "messages": 5130369,
+   "bytes_in": 348865092,
+   "bytes_out": 348865092,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1282298
+    ],
+    [
+     2500,
+     1285236
+    ],
+    [
+     2500,
+     1276719
+    ],
+    [
+     2500,
+     1286123
+    ]
+   ]
+  },
+  {
+   "t": 43.004,
+   "up": 43.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 5247847,
+   "bytes_in": 356853596,
+   "bytes_out": 356853596,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1311497
+    ],
+    [
+     2500,
+     1314067
+    ],
+    [
+     2500,
+     1306423
+    ],
+    [
+     2500,
+     1315860
+    ]
+   ]
+  },
+  {
+   "t": 44.003,
+   "up": 44.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 5368836,
+   "bytes_in": 365080848,
+   "bytes_out": 365080848,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1341763
+    ],
+    [
+     2500,
+     1344384
+    ],
+    [
+     2500,
+     1336667
+    ],
+    [
+     2500,
+     1346022
+    ]
+   ]
+  },
+  {
+   "t": 45.003,
+   "up": 45.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 5503693,
+   "bytes_in": 374251124,
+   "bytes_out": 374251124,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1375597
+    ],
+    [
+     2500,
+     1377847
+    ],
+    [
+     2500,
+     1371112
+    ],
+    [
+     2500,
+     1379137
+    ]
+   ]
+  },
+  {
+   "t": 46.002,
+   "up": 46.03,
+   "phase": 3,
+   "active": 10000,
+   "messages": 5622395,
+   "bytes_in": 382322860,
+   "bytes_out": 382322860,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1405231
+    ],
+    [
+     2500,
+     1406986
+    ],
+    [
+     2500,
+     1400823
+    ],
+    [
+     2500,
+     1409363
+    ]
+   ]
+  },
+  {
+   "t": 47.002,
+   "up": 47.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 5746180,
+   "bytes_in": 390740240,
+   "bytes_out": 390740240,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1436392
+    ],
+    [
+     2500,
+     1437894
+    ],
+    [
+     2500,
+     1431581
+    ],
+    [
+     2500,
+     1440313
+    ]
+   ]
+  },
+  {
+   "t": 48.003,
+   "up": 48.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 5858305,
+   "bytes_in": 398364740,
+   "bytes_out": 398364672,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1464669
+    ],
+    [
+     2500,
+     1465798
+    ],
+    [
+     2500,
+     1459518
+    ],
+    [
+     2500,
+     1468320
+    ]
+   ]
+  },
+  {
+   "t": 49.003,
+   "up": 49.04,
+   "phase": 3,
+   "active": 10000,
+   "messages": 5977592,
+   "bytes_in": 406476256,
+   "bytes_out": 406476256,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1494833
+    ],
+    [
+     2500,
+     1495353
+    ],
+    [
+     2500,
+     1489115
+    ],
+    [
+     2500,
+     1498291
+    ]
+   ]
+  },
+  {
+   "t": 50.002,
+   "up": 50.03,
+   "phase": 3,
+   "active": 10000,
+   "messages": 6091260,
+   "bytes_in": 414205680,
+   "bytes_out": 414205680,
+   "accepted": 16000,
+   "closed": 6000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     2500,
+     1523129
+    ],
+    [
+     2500,
+     1523597
+    ],
+    [
+     2500,
+     1517262
+    ],
+    [
+     2500,
+     1527272
+    ]
+   ]
+  },
+  {
+   "t": 51.003,
+   "up": 51.04,
+   "phase": 4,
+   "active": 200,
+   "messages": 7390868,
+   "bytes_in": 502579024,
+   "bytes_out": 502579024,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     1846907
+    ],
+    [
+     50,
+     1852941
+    ],
+    [
+     50,
+     1839433
+    ],
+    [
+     50,
+     1851587
+    ]
+   ]
+  },
+  {
+   "t": 52.002,
+   "up": 52.04,
+   "phase": 4,
+   "active": 200,
+   "messages": 9884900,
+   "bytes_in": 672173200,
+   "bytes_out": 672173200,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     2492331
+    ],
+    [
+     50,
+     2485869
+    ],
+    [
+     50,
+     2425401
+    ],
+    [
+     50,
+     2481379
+    ]
+   ]
+  },
+  {
+   "t": 53.003,
+   "up": 53.04,
+   "phase": 4,
+   "active": 200,
+   "messages": 12283508,
+   "bytes_in": 835278544,
+   "bytes_out": 835277456,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     3120587
+    ],
+    [
+     50,
+     3107677
+    ],
+    [
+     50,
+     2955785
+    ],
+    [
+     50,
+     3099539
+    ]
+   ]
+  },
+  {
+   "t": 54.003,
+   "up": 54.04,
+   "phase": 4,
+   "active": 200,
+   "messages": 14773700,
+   "bytes_in": 1004611600,
+   "bytes_out": 1004611600,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     3769611
+    ],
+    [
+     50,
+     3750941
+    ],
+    [
+     50,
+     3499881
+    ],
+    [
+     50,
+     3753347
+    ]
+   ]
+  },
+  {
+   "t": 55.003,
+   "up": 55.04,
+   "phase": 4,
+   "active": 200,
+   "messages": 17187940,
+   "bytes_in": 1168779920,
+   "bytes_out": 1168779920,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     4369851
+    ],
+    [
+     50,
+     4346925
+    ],
+    [
+     50,
+     4123657
+    ],
+    [
+     50,
+     4347507
+    ]
+   ]
+  },
+  {
+   "t": 56.002,
+   "up": 56.04,
+   "phase": 4,
+   "active": 200,
+   "messages": 19299220,
+   "bytes_in": 1312346960,
+   "bytes_out": 1312346960,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     4915755
+    ],
+    [
+     50,
+     4904141
+    ],
+    [
+     50,
+     4675913
+    ],
+    [
+     50,
+     4803507
+    ]
+   ]
+  },
+  {
+   "t": 57.002,
+   "up": 57.04,
+   "phase": 4,
+   "active": 200,
+   "messages": 21482628,
+   "bytes_in": 1460818704,
+   "bytes_out": 1460818704,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     5434763
+    ],
+    [
+     50,
+     5466541
+    ],
+    [
+     50,
+     5241017
+    ],
+    [
+     50,
+     5340307
+    ]
+   ]
+  },
+  {
+   "t": 58.002,
+   "up": 58.03,
+   "phase": 4,
+   "active": 200,
+   "messages": 23657652,
+   "bytes_in": 1608720336,
+   "bytes_out": 1608720336,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     5969195
+    ],
+    [
+     50,
+     6006733
+    ],
+    [
+     50,
+     5788729
+    ],
+    [
+     50,
+     5892995
+    ]
+   ]
+  },
+  {
+   "t": 59.005,
+   "up": 59.04,
+   "phase": 4,
+   "active": 200,
+   "messages": 25782052,
+   "bytes_in": 1753179536,
+   "bytes_out": 1753178448,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     6534283
+    ],
+    [
+     50,
+     6492061
+    ],
+    [
+     50,
+     6278489
+    ],
+    [
+     50,
+     6477555
+    ]
+   ]
+  },
+  {
+   "t": 60.002,
+   "up": 60.03,
+   "phase": 4,
+   "active": 200,
+   "messages": 28146820,
+   "bytes_in": 1913983760,
+   "bytes_out": 1913983760,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     7154747
+    ],
+    [
+     50,
+     7105389
+    ],
+    [
+     50,
+     6848937
+    ],
+    [
+     50,
+     7037747
+    ]
+   ]
+  },
+  {
+   "t": 61.002,
+   "up": 61.03,
+   "phase": 4,
+   "active": 200,
+   "messages": 30777348,
+   "bytes_in": 2092859664,
+   "bytes_out": 2092859664,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     7828283
+    ],
+    [
+     50,
+     7792957
+    ],
+    [
+     50,
+     7531849
+    ],
+    [
+     50,
+     7624259
+    ]
+   ]
+  },
+  {
+   "t": 62.002,
+   "up": 62.03,
+   "phase": 4,
+   "active": 200,
+   "messages": 33049268,
+   "bytes_in": 2247350224,
+   "bytes_out": 2247350224,
+   "accepted": 16200,
+   "closed": 16000,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     50,
+     8366155
+    ],
+    [
+     50,
+     8367901
+    ],
+    [
+     50,
+     8123017
+    ],
+    [
+     50,
+     8192195
+    ]
+   ]
+  },
+  {
+   "t": 63.002,
+   "up": 63.04,
+   "phase": 5,
+   "active": 0,
+   "messages": 34997540,
+   "bytes_in": 2379832720,
+   "bytes_out": 2379832720,
+   "accepted": 16200,
+   "closed": 16200,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     8861147
+    ],
+    [
+     0,
+     8838829
+    ],
+    [
+     0,
+     8605321
+    ],
+    [
+     0,
+     8692243
+    ]
+   ]
+  },
+  {
+   "t": 64.002,
+   "up": 64.04,
+   "phase": 5,
+   "active": 0,
+   "messages": 34997540,
+   "bytes_in": 2379832720,
+   "bytes_out": 2379832720,
+   "accepted": 16200,
+   "closed": 16200,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     8861147
+    ],
+    [
+     0,
+     8838829
+    ],
+    [
+     0,
+     8605321
+    ],
+    [
+     0,
+     8692243
+    ]
+   ]
+  },
+  {
+   "t": 65.002,
+   "up": 65.04,
+   "phase": 5,
+   "active": 0,
+   "messages": 34997540,
+   "bytes_in": 2379832720,
+   "bytes_out": 2379832720,
+   "accepted": 16200,
+   "closed": 16200,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     8861147
+    ],
+    [
+     0,
+     8838829
+    ],
+    [
+     0,
+     8605321
+    ],
+    [
+     0,
+     8692243
+    ]
+   ]
+  },
+  {
+   "t": 66.002,
+   "up": 66.04,
+   "phase": 5,
+   "active": 0,
+   "messages": 34997540,
+   "bytes_in": 2379832720,
+   "bytes_out": 2379832720,
+   "accepted": 16200,
+   "closed": 16200,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     8861147
+    ],
+    [
+     0,
+     8838829
+    ],
+    [
+     0,
+     8605321
+    ],
+    [
+     0,
+     8692243
+    ]
+   ]
+  },
+  {
+   "t": 67.002,
+   "up": 67.04,
+   "phase": 5,
+   "active": 0,
+   "messages": 34997540,
+   "bytes_in": 2379832720,
+   "bytes_out": 2379832720,
+   "accepted": 16200,
+   "closed": 16200,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     8861147
+    ],
+    [
+     0,
+     8838829
+    ],
+    [
+     0,
+     8605321
+    ],
+    [
+     0,
+     8692243
+    ]
+   ]
+  },
+  {
+   "t": 68.002,
+   "up": 68.04,
+   "phase": 5,
+   "active": 0,
+   "messages": 34997540,
+   "bytes_in": 2379832720,
+   "bytes_out": 2379832720,
+   "accepted": 16200,
+   "closed": 16200,
+   "protocol_errors": 0,
+   "pool_rejections": 0,
+   "read_pauses": 0,
+   "accept_errors": 0,
+   "chunks_in_use": 0,
+   "chunk_bytes_reserved": 4194304,
+   "worker_queue_depth": 0,
+   "rss_bytes": 6684672,
+   "peak_rss_bytes": 6684672,
+   "threads": 6,
+   "loops": [
+    [
+     0,
+     8861147
+    ],
+    [
+     0,
+     8838829
+    ],
+    [
+     0,
+     8605321
+    ],
+    [
+     0,
+     8692243
+    ]
+   ]
+  }
+ ]
+}

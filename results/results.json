@@ -1,0 +1,732 @@
+{
+  "machine": {
+    "cpus": 2,
+    "kernel": "6.18.44-fc-v1422",
+    "date": "2026-12-09",
+    "note": "Client and server run on the same machine over loopback"
+  },
+  "scaling": [
+    {
+      "conns": 10,
+      "epoll": {
+        "label": "epoll   c=10",
+        "conns": 10,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 10,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 1233254,
+        "seconds": 6.0,
+        "rps": 205542.3,
+        "mb_per_s": 13.98,
+        "lat_us": {
+          "min": 25.9,
+          "mean": 48.6,
+          "p50": 41.0,
+          "p90": 67.6,
+          "p99": 109.6,
+          "p999": 311.3,
+          "max": 18527.8
+        },
+        "server": {
+          "peak_rss_mb": 4.02734375,
+          "threads": 2
+        },
+        "server_cmd": "tcp_server --port 9100 --io-threads 1"
+      },
+      "baseline": {
+        "label": "thread/conn c=10",
+        "conns": 10,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 10,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 602756,
+        "seconds": 6.0,
+        "rps": 100459.3,
+        "mb_per_s": 6.83,
+        "lat_us": {
+          "min": 7.5,
+          "mean": 99.5,
+          "p50": 92.2,
+          "p90": 139.3,
+          "p99": 290.8,
+          "p999": 892.9,
+          "max": 21652.5
+        },
+        "server": {
+          "peak_rss_mb": 3.703125,
+          "threads": 11
+        },
+        "server_cmd": "baseline_server --port 9101"
+      }
+    },
+    {
+      "conns": 100,
+      "epoll": {
+        "label": "epoll   c=100",
+        "conns": 100,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 100,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 1326428,
+        "seconds": 6.0,
+        "rps": 221071.3,
+        "mb_per_s": 15.03,
+        "lat_us": {
+          "min": 277.4,
+          "mean": 452.3,
+          "p50": 389.1,
+          "p90": 630.8,
+          "p99": 1015.8,
+          "p999": 2490.4,
+          "max": 12618.5
+        },
+        "server": {
+          "peak_rss_mb": 4.03515625,
+          "threads": 2
+        },
+        "server_cmd": "tcp_server --port 9100 --io-threads 1"
+      },
+      "baseline": {
+        "label": "thread/conn c=100",
+        "conns": 100,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 100,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 750154,
+        "seconds": 6.0,
+        "rps": 125025.7,
+        "mb_per_s": 8.5,
+        "lat_us": {
+          "min": 17.4,
+          "mean": 799.7,
+          "p50": 770.0,
+          "p90": 942.1,
+          "p99": 1392.6,
+          "p999": 3047.4,
+          "max": 11506.6
+        },
+        "server": {
+          "peak_rss_mb": 4.8671875,
+          "threads": 101
+        },
+        "server_cmd": "baseline_server --port 9101"
+      }
+    },
+    {
+      "conns": 1000,
+      "epoll": {
+        "label": "epoll   c=1000",
+        "conns": 1000,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 1000,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 1226554,
+        "seconds": 6.0,
+        "rps": 204425.7,
+        "mb_per_s": 13.9,
+        "lat_us": {
+          "min": 3309.9,
+          "mean": 4890.0,
+          "p50": 4325.4,
+          "p90": 6815.7,
+          "p99": 10223.6,
+          "p999": 15073.3,
+          "max": 21457.2
+        },
+        "server": {
+          "peak_rss_mb": 4.15234375,
+          "threads": 2
+        },
+        "server_cmd": "tcp_server --port 9100 --io-threads 1"
+      },
+      "baseline": {
+        "label": "thread/conn c=1000",
+        "conns": 1000,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 1000,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 637799,
+        "seconds": 6.0,
+        "rps": 106299.8,
+        "mb_per_s": 7.23,
+        "lat_us": {
+          "min": 5206.8,
+          "mean": 9393.9,
+          "p50": 9175.0,
+          "p90": 10485.8,
+          "p99": 12845.1,
+          "p999": 23593.0,
+          "max": 31218.3
+        },
+        "server": {
+          "peak_rss_mb": 16.20703125,
+          "threads": 1001
+        },
+        "server_cmd": "baseline_server --port 9101"
+      }
+    },
+    {
+      "conns": 5000,
+      "epoll": {
+        "label": "epoll   c=5000",
+        "conns": 5000,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 5000,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 1112905,
+        "seconds": 6.0,
+        "rps": 185484.2,
+        "mb_per_s": 12.61,
+        "lat_us": {
+          "min": 17585.7,
+          "mean": 26812.9,
+          "p50": 24903.7,
+          "p90": 37224.4,
+          "p99": 48234.5,
+          "p999": 67108.9,
+          "max": 246911.8
+        },
+        "server": {
+          "peak_rss_mb": 4.75390625,
+          "threads": 2
+        },
+        "server_cmd": "tcp_server --port 9100 --io-threads 1"
+      },
+      "baseline": {
+        "label": "thread/conn c=5000",
+        "conns": 5000,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 5000,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 425552,
+        "seconds": 6.0,
+        "rps": 70925.3,
+        "mb_per_s": 4.82,
+        "lat_us": {
+          "min": 57643.1,
+          "mean": 69703.8,
+          "p50": 67108.9,
+          "p90": 79691.8,
+          "p99": 98566.1,
+          "p999": 103809.0,
+          "max": 105356.5
+        },
+        "server": {
+          "peak_rss_mb": 66.83203125,
+          "threads": 5001
+        },
+        "server_cmd": "baseline_server --port 9101"
+      }
+    },
+    {
+      "conns": 10000,
+      "epoll": {
+        "label": "epoll   c=10000",
+        "conns": 10000,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 10000,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 980240,
+        "seconds": 6.0,
+        "rps": 163373.3,
+        "mb_per_s": 11.11,
+        "lat_us": {
+          "min": 45213.3,
+          "mean": 60483.7,
+          "p50": 60293.1,
+          "p90": 72351.7,
+          "p99": 81788.9,
+          "p999": 92274.7,
+          "max": 545836.1
+        },
+        "server": {
+          "peak_rss_mb": 5.48828125,
+          "threads": 2
+        },
+        "server_cmd": "tcp_server --port 9100 --io-threads 1"
+      },
+      "baseline": {
+        "label": "thread/conn c=10000",
+        "conns": 10000,
+        "threads": 1,
+        "size": 64,
+        "pipeline": 1,
+        "connected": 10000,
+        "connect_failed": 0,
+        "errors": 0,
+        "bad": 0,
+        "requests": 363168,
+        "seconds": 6.0,
+        "rps": 60528.0,
+        "mb_per_s": 4.12,
+        "lat_us": {
+          "min": 133828.5,
+          "mean": 160998.1,
+          "p50": 157286.4,
+          "p90": 190840.8,
+          "p99": 201326.6,
+          "p999": 203423.7,
+          "max": 204973.4
+        },
+        "server": {
+          "peak_rss_mb": 130.20703125,
+          "threads": 10001
+        },
+        "server_cmd": "baseline_server --port 9101"
+      }
+    }
+  ],
+  "payload": [
+    {
+      "label": "size=64",
+      "conns": 100,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 1,
+      "connected": 100,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 1195791,
+      "seconds": 6.0,
+      "rps": 199298.5,
+      "mb_per_s": 13.55,
+      "lat_us": {
+        "min": 240.5,
+        "mean": 501.7,
+        "p50": 479.2,
+        "p90": 679.9,
+        "p99": 1015.8,
+        "p999": 2048.0,
+        "max": 9697.1
+      },
+      "server": {
+        "peak_rss_mb": 4.0234375,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --io-threads 1"
+    },
+    {
+      "label": "size=512",
+      "conns": 100,
+      "threads": 1,
+      "size": 512,
+      "pipeline": 1,
+      "connected": 100,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 1208648,
+      "seconds": 6.0,
+      "rps": 201441.3,
+      "mb_per_s": 103.94,
+      "lat_us": {
+        "min": 221.2,
+        "mean": 496.3,
+        "p50": 442.4,
+        "p90": 770.0,
+        "p99": 999.4,
+        "p999": 1753.1,
+        "max": 3913.4
+      },
+      "server": {
+        "peak_rss_mb": 4.03125,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --io-threads 1"
+    },
+    {
+      "label": "size=4096",
+      "conns": 100,
+      "threads": 1,
+      "size": 4096,
+      "pipeline": 1,
+      "connected": 100,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 1104054,
+      "seconds": 6.0,
+      "rps": 184009.0,
+      "mb_per_s": 754.44,
+      "lat_us": {
+        "min": 308.5,
+        "mean": 543.4,
+        "p50": 462.8,
+        "p90": 770.0,
+        "p99": 1392.6,
+        "p999": 2883.6,
+        "max": 11632.5
+      },
+      "server": {
+        "peak_rss_mb": 4.0390625,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --io-threads 1"
+    },
+    {
+      "label": "size=16384",
+      "conns": 100,
+      "threads": 1,
+      "size": 16384,
+      "pipeline": 1,
+      "connected": 100,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 743839,
+      "seconds": 6.0,
+      "rps": 123973.2,
+      "mb_per_s": 2031.67,
+      "lat_us": {
+        "min": 547.8,
+        "mean": 806.4,
+        "p50": 761.9,
+        "p90": 983.0,
+        "p99": 1474.6,
+        "p999": 2326.5,
+        "max": 47712.1
+      },
+      "server": {
+        "peak_rss_mb": 4.0546875,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --io-threads 1"
+    },
+    {
+      "label": "size=65536",
+      "conns": 100,
+      "threads": 1,
+      "size": 65536,
+      "pipeline": 1,
+      "connected": 100,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 220755,
+      "seconds": 6.0,
+      "rps": 36792.5,
+      "mb_per_s": 2411.38,
+      "lat_us": {
+        "min": 1686.7,
+        "mean": 2716.9,
+        "p50": 2523.1,
+        "p90": 3538.9,
+        "p99": 5701.6,
+        "p999": 17563.6,
+        "max": 18294.9
+      },
+      "server": {
+        "peak_rss_mb": 4.20703125,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --io-threads 1"
+    }
+  ],
+  "pipeline": [
+    {
+      "label": "pipeline=1",
+      "conns": 100,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 1,
+      "connected": 100,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 1131456,
+      "seconds": 6.0,
+      "rps": 188576.0,
+      "mb_per_s": 12.82,
+      "lat_us": {
+        "min": 224.4,
+        "mean": 530.2,
+        "p50": 479.2,
+        "p90": 696.3,
+        "p99": 1146.9,
+        "p999": 5046.3,
+        "max": 53246.8
+      },
+      "server": {
+        "peak_rss_mb": 4.03515625,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --io-threads 1"
+    },
+    {
+      "label": "pipeline=4",
+      "conns": 100,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 4,
+      "connected": 100,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 4586920,
+      "seconds": 6.0,
+      "rps": 764486.7,
+      "mb_per_s": 51.99,
+      "lat_us": {
+        "min": 270.5,
+        "mean": 523.0,
+        "p50": 483.3,
+        "p90": 704.5,
+        "p99": 1425.4,
+        "p999": 2916.4,
+        "max": 15637.1
+      },
+      "server": {
+        "peak_rss_mb": 4.03515625,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --io-threads 1"
+    },
+    {
+      "label": "pipeline=16",
+      "conns": 100,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 16,
+      "connected": 100,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 17098304,
+      "seconds": 6.0,
+      "rps": 2849717.3,
+      "mb_per_s": 193.78,
+      "lat_us": {
+        "min": 306.8,
+        "mean": 560.9,
+        "p50": 471.0,
+        "p90": 917.5,
+        "p99": 1228.8,
+        "p999": 1622.0,
+        "max": 6460.9
+      },
+      "server": {
+        "peak_rss_mb": 4.015625,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --io-threads 1"
+    },
+    {
+      "label": "pipeline=64",
+      "conns": 100,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 64,
+      "connected": 100,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 35517312,
+      "seconds": 6.0,
+      "rps": 5919552.0,
+      "mb_per_s": 402.53,
+      "lat_us": {
+        "min": 563.8,
+        "mean": 1079.1,
+        "p50": 909.3,
+        "p90": 1835.0,
+        "p99": 2129.9,
+        "p999": 2490.4,
+        "max": 4396.2
+      },
+      "server": {
+        "peak_rss_mb": 4.0390625,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --io-threads 1"
+    }
+  ],
+  "blocking": [
+    {
+      "label": "inline, 1 I/O thread",
+      "conns": 200,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 1,
+      "connected": 200,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 5091,
+      "seconds": 6.0,
+      "rps": 848.5,
+      "mb_per_s": 0.06,
+      "lat_us": {
+        "min": 216604.8,
+        "mean": 226782.0,
+        "p50": 226492.4,
+        "p90": 230686.7,
+        "p99": 260046.8,
+        "p999": 260348.7,
+        "max": 260348.7
+      },
+      "server": {
+        "peak_rss_mb": 4.1015625,
+        "threads": 2
+      },
+      "server_cmd": "tcp_server --port 9100 --block-us 1000 --io-threads 1",
+      "config": "inline, 1 I/O thread"
+    },
+    {
+      "label": "inline, 2 I/O threads",
+      "conns": 200,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 1,
+      "connected": 200,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 10410,
+      "seconds": 6.0,
+      "rps": 1735.0,
+      "mb_per_s": 0.12,
+      "lat_us": {
+        "min": 110189.2,
+        "mean": 113124.1,
+        "p50": 113246.2,
+        "p90": 115343.4,
+        "p99": 116391.9,
+        "p999": 117440.5,
+        "max": 120048.9
+      },
+      "server": {
+        "peak_rss_mb": 4.40625,
+        "threads": 3
+      },
+      "server_cmd": "tcp_server --port 9100 --block-us 1000 --io-threads 2",
+      "config": "inline, 2 I/O threads"
+    },
+    {
+      "label": "pool, 8 workers",
+      "conns": 200,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 1,
+      "connected": 200,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 42793,
+      "seconds": 6.0,
+      "rps": 7132.2,
+      "mb_per_s": 0.48,
+      "lat_us": {
+        "min": 21441.4,
+        "mean": 27912.7,
+        "p50": 27787.3,
+        "p90": 28311.6,
+        "p99": 31195.1,
+        "p999": 34603.0,
+        "max": 38077.5
+      },
+      "server": {
+        "peak_rss_mb": 4.24609375,
+        "threads": 10
+      },
+      "server_cmd": "tcp_server --port 9100 --block-us 1000 --io-threads 1 --workers 8",
+      "config": "pool, 8 workers"
+    },
+    {
+      "label": "pool, 32 workers",
+      "conns": 200,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 1,
+      "connected": 200,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 173718,
+      "seconds": 6.0,
+      "rps": 28953.0,
+      "mb_per_s": 1.97,
+      "lat_us": {
+        "min": 4325.2,
+        "mean": 6899.8,
+        "p50": 6815.7,
+        "p90": 7471.1,
+        "p99": 7995.4,
+        "p999": 12189.7,
+        "max": 16411.0
+      },
+      "server": {
+        "peak_rss_mb": 4.61328125,
+        "threads": 34
+      },
+      "server_cmd": "tcp_server --port 9100 --block-us 1000 --io-threads 1 --workers 32",
+      "config": "pool, 32 workers"
+    },
+    {
+      "label": "pool, 128 workers",
+      "conns": 200,
+      "threads": 1,
+      "size": 64,
+      "pipeline": 1,
+      "connected": 200,
+      "connect_failed": 0,
+      "errors": 0,
+      "bad": 0,
+      "requests": 441675,
+      "seconds": 6.0,
+      "rps": 73612.5,
+      "mb_per_s": 5.01,
+      "lat_us": {
+        "min": 1226.7,
+        "mean": 2715.6,
+        "p50": 2687.0,
+        "p90": 3801.1,
+        "p99": 5701.6,
+        "p999": 11010.0,
+        "max": 34230.5
+      },
+      "server": {
+        "peak_rss_mb": 5.859375,
+        "threads": 130
+      },
+      "server_cmd": "tcp_server --port 9100 --block-us 1000 --io-threads 1 --workers 128",
+      "config": "pool, 128 workers"
+    }
+  ]
+}

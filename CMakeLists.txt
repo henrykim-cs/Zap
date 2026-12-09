@@ -1,0 +1,59 @@
+cmake_minimum_required(VERSION 3.16)
+project(tcpserver LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+add_compile_options(-Wall -Wextra -Wpedantic -Wshadow)
+
+# -DSANITIZE=address,undefined   or   -DSANITIZE=thread
+set(SANITIZE "" CACHE STRING "Sanitizers to enable")
+if(SANITIZE)
+  add_compile_options(-fsanitize=${SANITIZE} -fno-omit-frame-pointer -g)
+  add_link_options(-fsanitize=${SANITIZE})
+endif()
+
+find_package(Threads REQUIRED)
+
+# Embed web/dashboard.html into the binary as a string_view, so tcp_server is
+# a single self-contained file. CMake re-runs automatically when the HTML changes,
+# and configure_file only touches the header when its content actually changed.
+set(DASHBOARD_HTML ${CMAKE_CURRENT_SOURCE_DIR}/web/dashboard.html)
+set(GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${DASHBOARD_HTML})
+file(READ ${DASHBOARD_HTML} DASHBOARD_CONTENT)
+string(FIND "${DASHBOARD_CONTENT}" ")__DASH__\"" DASHBOARD_DELIM_FOUND)
+if(NOT DASHBOARD_DELIM_FOUND EQUAL -1)
+  message(FATAL_ERROR "web/dashboard.html contains the raw-string delimiter )__DASH__\"")
+endif()
+file(WRITE ${GENERATED_DIR}/dashboard_html.hpp.in
+  "#pragma once\n// Generated from web/dashboard.html by CMake. Do not edit.\n#include <string_view>\n"
+  "namespace net {\ninline constexpr std::string_view kDashboardHtml = R\"__DASH__(${DASHBOARD_CONTENT})__DASH__\";\n}\n")
+configure_file(${GENERATED_DIR}/dashboard_html.hpp.in ${GENERATED_DIR}/dashboard_html.hpp COPYONLY)
+
+add_library(netcore STATIC
+  src/net/admin_http.cpp
+  src/net/common.cpp
+  src/net/event_loop.cpp
+  src/net/server.cpp
+  src/net/term.cpp)
+target_include_directories(netcore PUBLIC src ${GENERATED_DIR})
+target_link_libraries(netcore PUBLIC Threads::Threads)
+
+add_executable(tcp_server src/apps/server_main.cpp)
+target_link_libraries(tcp_server PRIVATE netcore)
+
+add_executable(load_client src/apps/load_client.cpp)
+target_link_libraries(load_client PRIVATE netcore)
+
+add_executable(baseline_server src/apps/baseline_server.cpp)
+target_link_libraries(baseline_server PRIVATE netcore)
+
+enable_testing()
+add_executable(tests tests/test_main.cpp)
+target_link_libraries(tests PRIVATE netcore)
+add_test(NAME tests COMMAND tests)

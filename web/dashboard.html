@@ -1,0 +1,1299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#071531">
+<title>zap · dashboard</title>
+<style>
+/* =============================================================================
+   zap dashboard. One self-contained file: tcp_server embeds it at build time
+   and serves it at "/", and it also opens straight from disk (replay mode).
+
+   Design tokens
+   - Navy surfaces, baby-blue accent, neon-gold digits.
+   - Gold is sampled from the neon reference image: pale core #fef8c3,
+     gold #d2a350, amber halo #8e5920. Every number on the page wears it.
+   - Chart marks are an emphasis pair (accent + de-emphasis), checked with the
+     dataviz palette validator on the glass surface #172a4d: worst CVD
+     ΔE 17.3 (deutan), normal-vision ΔE 18.4, both marks >= 3:1 contrast.
+     (The lightness-band and chroma-floor checks are for categorical slots;
+     the slate is a de-emphasis grey by design.)
+   - Glass strength --g runs 0 (clear) to 1 (tinted), like the Liquid Glass
+     slider in iOS 27; the control in the top bar sets it.
+   ============================================================================= */
+:root {
+  color-scheme: dark;
+  --navy-950: #040b1d;
+  --navy-900: #071531;
+  --navy-800: #0e2452;
+  --navy-700: #173470;
+  --baby-100: #e3f4ff;
+  --baby-200: #c4e8ff;
+  --baby: #7fd0ff;          /* accent series, focus rings */
+  --slate: #7d8fb3;         /* de-emphasis series */
+  --gold-core: #fef8c3;
+  --gold: #f4cd72;
+  --gold-deep: #d2a350;
+  --gold-ember: #8e5920;
+  --text: #eaf6ff;
+  --text-2: #b4cbe6;
+  --text-3: #8aa3c6;
+  --tick: rgba(244, 205, 114, .62);   /* axis digits: gold, kept recessive */
+  --grid: rgba(165, 205, 245, .13);
+  --surface: #15284b;       /* effective glass colour, used for mark rings */
+  --warn: #fbb315;          /* status colours: always with icon + label */
+  --crit: #dc3c3d;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-round: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --r-xl: 30px;
+  --r-lg: 24px;
+  --r-md: 18px;
+  --r-sm: 12px;
+  --g: .35;                 /* glass strength */
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--navy-950); }
+body {
+  margin: 0; min-height: 100vh;
+  font: 15px/1.45 var(--font); color: var(--text);
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--baby); outline-offset: 3px; }
+a { color: var(--baby-200); }
+code { font-family: var(--mono); }
+.sr-only { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ---------------------------------------------------------------- backdrop */
+.backdrop {
+  position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+  background:
+    radial-gradient(1100px 760px at 8% -12%, rgba(127, 208, 255, .20), transparent 62%),
+    radial-gradient(900px 700px at 108% 8%, rgba(52, 98, 214, .34), transparent 62%),
+    radial-gradient(1100px 900px at 50% 122%, rgba(23, 52, 112, .85), transparent 70%),
+    linear-gradient(180deg, #06122b 0%, #081a3d 52%, #050e24 100%);
+}
+.blob { position: absolute; border-radius: 50%; filter: blur(50px); will-change: transform; animation: drift 40s ease-in-out infinite alternate; }
+.b1 { width: 46vmax; height: 46vmax; left: -14vmax; top: -16vmax; background: radial-gradient(circle at 42% 42%, rgba(127, 208, 255, .50), rgba(127, 208, 255, 0) 66%); }
+.b2 { width: 42vmax; height: 42vmax; right: -12vmax; top: 16vh; background: radial-gradient(circle, rgba(58, 112, 232, .50), rgba(58, 112, 232, 0) 66%); animation-duration: 48s; animation-delay: -14s; }
+.b3 { width: 52vmax; height: 52vmax; left: 18vw; bottom: -32vmax; background: radial-gradient(circle, rgba(34, 70, 160, .70), rgba(34, 70, 160, 0) 66%); animation-duration: 54s; }
+.b4 { width: 28vmax; height: 28vmax; right: 4vw; bottom: -8vmax; background: radial-gradient(circle, rgba(210, 163, 80, .26), rgba(210, 163, 80, 0) 66%); animation-duration: 46s; animation-delay: -22s; }
+@keyframes drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(4vmax, 3vmax, 0) scale(1.07); } }
+.neon { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .72; mix-blend-mode: screen; }
+
+/* ---------------------------------------------------------------- glass */
+.glass {
+  position: relative; isolation: isolate;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, calc(.09 - .05 * var(--g))) 0%, rgba(255, 255, 255, 0) 42%),
+    linear-gradient(135deg, rgba(190, 228, 255, calc(.10 - .06 * var(--g))), rgba(120, 170, 235, calc(.04 - .02 * var(--g)))),
+    rgba(9, 22, 52, calc(.10 + .78 * var(--g)));
+  -webkit-backdrop-filter: blur(calc(10px + 30px * var(--g))) saturate(165%);
+  backdrop-filter: blur(calc(10px + 30px * var(--g))) saturate(165%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .34),        /* specular top edge */
+    inset 0 -1px 0 rgba(255, 255, 255, .05),
+    inset 0 0 26px rgba(127, 208, 255, .05),       /* thickness */
+    0 26px 60px -28px rgba(0, 3, 16, .85),         /* depth */
+    0 2px 8px rgba(0, 3, 16, .28);
+}
+.glass::before {        /* liquid rim: bright where light hits, refracted blue on the far side */
+  content: ""; position: absolute; inset: 0; z-index: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(145deg, rgba(255, 255, 255, .62) 0%, rgba(255, 255, 255, .12) 24%, rgba(127, 208, 255, .10) 55%, rgba(255, 255, 255, .30) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.glass::after {         /* specular highlight that follows the pointer */
+  content: ""; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(380px circle at var(--mx, 18%) var(--my, -30%), rgba(220, 240, 255, .10), transparent 60%);
+}
+.glass > * { position: relative; z-index: 1; }
+
+/* ---------------------------------------------------------------- layout */
+.app { position: relative; z-index: 1; max-width: 1380px; margin: 0 auto; padding: 16px clamp(12px, 2.6vw, 34px) 40px; }
+.layout { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; }
+.s12 { grid-column: span 12; } .s8 { grid-column: span 8; } .s6 { grid-column: span 6; }
+.s4 { grid-column: span 4; } .s3 { grid-column: span 3; }
+
+/* ---------------------------------------------------------------- top bar */
+.topbar { position: sticky; top: 12px; z-index: 30; display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; padding: 9px 10px 9px 14px; border-radius: 999px; margin-bottom: 20px; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.bolt { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle at 50% 45%, rgba(226, 164, 70, .30), rgba(226, 164, 70, 0) 70%); }
+.bolt svg { width: 20px; height: 20px; filter: drop-shadow(0 0 2px rgba(254, 248, 195, .75)) drop-shadow(0 0 9px rgba(226, 164, 70, .65)); }
+.word { font-family: var(--font-round); font-weight: 700; font-size: 21px; letter-spacing: -.02em; color: var(--baby-100); }
+.tagline { font-size: 13px; color: var(--text-3); white-space: nowrap; }
+.grow { flex: 1; }
+
+.seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 999px; background: rgba(3, 10, 28, .38); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(165, 215, 255, .10); }
+.seg-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 999px; background: linear-gradient(180deg, rgba(205, 236, 255, .30), rgba(127, 208, 255, .14)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 -1px 0 rgba(255, 255, 255, .08), 0 6px 18px -6px rgba(40, 120, 220, .6); transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .45s cubic-bezier(.3, 1.35, .45, 1); }
+.seg button { position: relative; z-index: 1; border: 0; background: none; padding: 9px 20px; border-radius: 999px; font-weight: 600; font-size: 14px; color: var(--text-3); cursor: pointer; transition: color .25s; white-space: nowrap; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-selected="true"] { color: #fff; }
+
+.pill { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 999px; background: rgba(3, 10, 28, .32); box-shadow: inset 0 0 0 1px rgba(165, 215, 255, .12); font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.status .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-3); }
+.status[data-mode="live"] .dot { background: var(--baby); animation: pulse 2.2s ease-out infinite; }
+.status[data-mode="replay"] .dot { background: var(--gold); box-shadow: 0 0 8px rgba(226, 164, 70, .8); }
+.status[data-mode="reconnecting"] .dot { background: var(--warn); }
+.status .where { color: var(--text-3); }
+.status .ctl { display: inline-flex; gap: 4px; margin-right: -6px; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(127, 208, 255, .6); } 70% { box-shadow: 0 0 0 9px rgba(127, 208, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(127, 208, 255, 0); } }
+.icon-btn { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--baby-100); background: rgba(165, 215, 255, .10); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 0 0 1px rgba(165, 215, 255, .14); transition: background .2s; }
+.icon-btn:hover { background: rgba(165, 215, 255, .22); }
+.icon-btn svg { width: 13px; height: 13px; }
+
+.glass-ctl { gap: 9px; color: var(--text-3); font-size: 12px; }
+.glass-ctl svg { width: 15px; height: 15px; color: var(--baby-200); flex: none; }
+.glass-ctl input { -webkit-appearance: none; appearance: none; width: 92px; height: 22px; margin: 0; background: none; cursor: pointer; }
+.glass-ctl input::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(90deg, rgba(205, 236, 255, .40), rgba(23, 52, 112, .95)); box-shadow: inset 0 0 0 1px rgba(165, 215, 255, .2); }
+.glass-ctl input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #d6eeff 45%, #9fd3f5); box-shadow: 0 2px 6px rgba(0, 0, 0, .45), inset 0 -1px 2px rgba(0, 40, 90, .25); }
+.glass-ctl input::-moz-range-track { height: 6px; border-radius: 999px; background: linear-gradient(90deg, rgba(205, 236, 255, .40), rgba(23, 52, 112, .95)); }
+.glass-ctl input::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #d6eeff 45%, #9fd3f5); box-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
+
+/* ---------------------------------------------------------------- banner */
+.banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px 12px 16px; border-radius: var(--r-lg); margin-bottom: 18px; font-size: 13.5px; color: var(--text-2); }
+.banner .ico { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(226, 164, 70, .14); box-shadow: inset 0 0 0 1px rgba(244, 205, 114, .3); color: var(--gold); }
+.banner .ico svg { width: 15px; height: 15px; }
+.banner .txt { flex: 1 1 380px; min-width: 0; }
+.banner b { color: var(--text); font-weight: 600; }
+.banner code { font-size: 12.5px; color: var(--baby-200); background: rgba(127, 208, 255, .10); padding: 3px 8px; border-radius: 8px; white-space: nowrap; }
+.btn { border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: 12.5px; color: var(--baby-100); background: rgba(127, 208, 255, .14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 0 0 1px rgba(127, 208, 255, .28); transition: background .2s; }
+.btn:hover { background: rgba(127, 208, 255, .24); }
+
+/* ---------------------------------------------------------------- cards */
+.card { padding: 20px 22px 18px; border-radius: var(--r-xl); min-width: 0; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.card-title { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
+.card-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--text-3); }
+.chip { flex: none; border: 0; cursor: pointer; padding: 6px 11px; border-radius: 999px; font-weight: 600; font-size: 12px; color: var(--text-2); background: rgba(165, 210, 255, .08); box-shadow: inset 0 0 0 1px rgba(165, 210, 255, .15); transition: background .2s, color .2s; }
+.chip:hover { background: rgba(165, 210, 255, .16); color: var(--text); }
+.chip[aria-pressed="true"] { background: rgba(127, 208, 255, .22); color: var(--baby-100); }
+.chart-wrap { margin-top: 6px; }
+.card-foot { margin: 10px 0 0; font-size: 12.5px; color: var(--text-3); }
+
+/* ---------------------------------------------------------------- numbers */
+.num {
+  font-family: var(--font-round); font-weight: 650;
+  color: var(--gold);
+  background: linear-gradient(180deg, #fffbe6 0%, var(--gold-core) 22%, #f6d27a 58%, #e1a548 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 .6px rgba(254, 248, 195, .85)) drop-shadow(0 0 7px rgba(226, 164, 70, .5)) drop-shadow(0 0 20px rgba(142, 89, 32, .55));
+}
+.dig { font-family: var(--font-round); font-weight: 650; color: var(--gold); text-shadow: 0 0 10px rgba(226, 164, 70, .45); }
+.dig.dim { color: #d9bf86; text-shadow: none; font-weight: 600; }
+.unit { font-size: 15px; font-weight: 600; color: var(--text-3); }
+.hero-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 4px 0 6px; }
+.hero-num { font-size: clamp(48px, 5.2vw, 66px); line-height: 1; letter-spacing: -.035em; }
+.hero-peak { margin-left: auto; font-size: 12.5px; color: var(--text-3); }
+
+/* ---------------------------------------------------------------- stat tiles */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.tile { padding: 16px 16px 12px; border-radius: var(--r-lg); display: flex; flex-direction: column; min-width: 0; }
+.tile-label { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.tile-value { display: flex; align-items: baseline; gap: 5px; margin-top: 4px; }
+.tile-num { font-size: 30px; line-height: 1.15; letter-spacing: -.02em; }
+.tile-sub { margin-top: 2px; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spark { height: 30px; margin-top: auto; padding-top: 8px; }
+
+/* ---------------------------------------------------------------- charts */
+.chart { position: relative; width: 100%; border-radius: 14px; touch-action: pan-y; }
+.chart:focus-visible { outline-offset: 6px; }
+.chart svg { display: block; overflow: visible; }
+.chart .gl { stroke: var(--grid); stroke-width: 1; }
+.chart .tick { fill: var(--tick); font: 500 11px var(--font-round); font-variant-numeric: tabular-nums; }
+.chart .cat { fill: var(--text-2); font: 500 12px var(--font); }
+.chart .axis-title { fill: var(--text-3); font: 500 11.5px var(--font); }
+.chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .val { fill: var(--gold); font: 650 12.5px var(--font-round); letter-spacing: -.01em; }
+.chart .end-name { fill: var(--text-3); font: 500 10.5px var(--font); }
+.chart .cross { stroke: rgba(205, 236, 255, .45); stroke-width: 1; }
+.chart .bar { transition: filter .15s; }
+.chart .bar.lift { filter: brightness(1.22) saturate(1.1); }
+.chart .hit { fill: transparent; outline: none; }
+.stale .chart svg { opacity: .45; transition: opacity .3s; }
+
+.tip {
+  position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; min-width: 150px; max-width: 260px;
+  padding: 10px 12px; border-radius: 14px; font-size: 12px; color: var(--text-2);
+  background: rgba(8, 20, 46, .74);
+  -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 1px rgba(160, 210, 255, .16), 0 14px 32px rgba(0, 0, 0, .45);
+  opacity: 0; transition: opacity .12s;
+}
+.tip.show { opacity: 1; }
+.tip .tt { color: var(--text-3); font-size: 11.5px; margin-bottom: 5px; }
+.tip .row { display: flex; align-items: center; gap: 8px; margin-top: 3px; white-space: nowrap; }
+.tip .key { width: 14px; height: 2px; border-radius: 2px; flex: none; }
+.tip .v { color: var(--gold); font: 650 14px var(--font-round); text-shadow: 0 0 10px rgba(226, 164, 70, .4); }
+.tip .n { color: var(--text-3); }
+
+/* ---------------------------------------------------------------- tables + lists */
+.table-wrap { margin-top: 8px; max-height: 340px; overflow: auto; border-radius: var(--r-sm); }
+table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.data th { position: sticky; top: 0; text-align: left; font-weight: 600; color: var(--text-3); padding: 8px 10px; background: rgba(10, 24, 54, .92); border-bottom: 1px solid var(--grid); }
+table.data td { padding: 7px 10px; border-bottom: 1px solid rgba(165, 205, 245, .07); color: var(--text-2); }
+table.data .n { text-align: right; font-variant-numeric: tabular-nums; }
+table.data td.n { font-family: var(--font-round); font-weight: 600; color: var(--gold); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 11px 14px; margin: 8px 0 0; font-size: 13.5px; }
+.kv dt { color: var(--text-2); display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kv dd { margin: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kv .u { color: var(--text-3); font-size: 12px; margin-left: 4px; }
+.kv .addr { font-family: var(--mono); font-size: 12.5px; color: var(--baby-200); }
+.flag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 5px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--text); background: rgba(251, 179, 21, .14); box-shadow: inset 0 0 0 1px rgba(251, 179, 21, .38); }
+.flag svg { width: 12px; height: 12px; color: var(--warn); }
+
+/* ---------------------------------------------------------------- benchmarks */
+.bench-hero { display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 2.1fr); gap: 26px; align-items: center; padding: 26px 28px; }
+.eyebrow { font-size: 12.5px; font-weight: 600; color: var(--baby-200); }
+.bh-num { display: inline-block; font-size: clamp(64px, 7.6vw, 96px); line-height: 1; letter-spacing: -.045em; margin: 6px 0 8px; padding-right: .06em; }
+.bh-caption { margin: 0; font-size: 14px; color: var(--text-2); max-width: 36ch; }
+.bh-note { margin: 10px 0 0; font-size: 12px; color: var(--text-3); }
+.cmp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.cmp { padding: 14px 15px 13px; border-radius: var(--r-md); background: rgba(3, 10, 28, .26); box-shadow: inset 0 0 0 1px rgba(165, 215, 255, .10), inset 0 1px 0 rgba(255, 255, 255, .08); min-width: 0; }
+.cmp-label { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.cmp-main { display: flex; align-items: baseline; gap: 4px; margin: 7px 0 3px; flex-wrap: wrap; }
+.cmp-num { font-size: 26px; line-height: 1.1; letter-spacing: -.02em; }
+.cmp-main .unit, .cmp-base .unit { font-size: 12px; }
+.cmp-base { display: flex; align-items: baseline; gap: 5px; font-size: 12px; color: var(--text-3); flex-wrap: wrap; }
+.cmp-factor { display: inline-flex; margin-top: 9px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--baby-100); background: rgba(127, 208, 255, .12); box-shadow: inset 0 0 0 1px rgba(127, 208, 255, .2); }
+.lk { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.lk i { display: inline-block; width: 16px; height: 2px; border-radius: 2px; }
+
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin: 26px 6px 14px; }
+.section-head h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; }
+.notes ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); font-size: 13.5px; }
+.notes li { margin: 5px 0; }
+.empty { padding: 28px; border-radius: var(--r-xl); color: var(--text-2); }
+
+.foot { margin: 24px 6px 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; font-size: 12.5px; color: var(--text-3); }
+
+/* ---------------------------------------------------------------- responsive */
+@media (max-width: 1120px) {
+  .s8 { grid-column: span 12; }
+  .s4, .s3 { grid-column: span 6; }
+  .tiles.s4 { grid-column: span 12; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .bench-hero { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .layout > * { grid-column: span 12 !important; }
+  .tiles.s4 { grid-template-columns: 1fr 1fr; }
+  .cmp-grid { grid-template-columns: 1fr 1fr; }
+  .topbar { border-radius: 26px; }
+  .seg { order: 5; flex: 1 1 100%; }
+  .tagline { display: none; }
+}
+
+/* ---------------------------------------------------------------- accessibility settings */
+@media (prefers-reduced-motion: reduce) {
+  .blob { animation: none; }
+  .status .dot { animation: none !important; }
+  .seg-thumb { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: #10234a; }
+  .tip { -webkit-backdrop-filter: none; backdrop-filter: none; background: #0c1d40; }
+}
+@media (prefers-contrast: more) {
+  :root { --grid: rgba(165, 205, 245, .32); --text-3: #b4cbe6; }
+  .glass { background: #0d1f45; box-shadow: inset 0 0 0 1px rgba(205, 236, 255, .6); }
+  .glass::before, .glass::after { display: none; }
+}
+@media (forced-colors: active) {
+  .num, .dig { background: none; -webkit-text-fill-color: CanvasText; color: CanvasText; filter: none; text-shadow: none; }
+  .glass::before, .glass::after, .backdrop { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true">
+  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="blob b4"></div>
+  <!-- neon-gold line work after the reference image; it glows through the glass -->
+  <svg class="neon" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+    <g filter="url(#neonGlow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <use href="#neonPaths" stroke="#e9ab4a" stroke-width="3.4" opacity=".9"/>
+      <use href="#neonPaths" stroke="#fef8c3" stroke-width="1.3"/>
+    </g>
+  </svg>
+</div>
+
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <g id="neonPaths">
+      <path d="M980 -40 L1262 470 L1500 40"/>
+      <path d="M1080 150 L1480 212"/>
+      <path d="M1362 -30 L1150 382"/>
+      <path d="M1190 92 L1432 520"/>
+      <path d="M-40 600 L300 960"/>
+      <path d="M90 960 L360 560 L600 960"/>
+      <path d="M-20 762 L480 722"/>
+      <path d="M200 520 L40 940"/>
+    </g>
+    <linearGradient id="gBolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffbe6"/><stop offset=".35" stop-color="#fef8c3"/>
+      <stop offset=".7" stop-color="#f4cd72"/><stop offset="1" stop-color="#d2a350"/>
+    </linearGradient>
+    <filter id="fGold" x="-40%" y="-80%" width="180%" height="260%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="2.6" result="b"/>
+      <feFlood flood-color="#e2a446" flood-opacity=".6"/>
+      <feComposite in2="b" operator="in" result="g"/>
+      <feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="fLine" filterUnits="userSpaceOnUse" x="-50" y="-50" width="4000" height="2000" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="b"/>
+      <feComponentTransfer in="b" result="bb"><feFuncA type="linear" slope=".7"/></feComponentTransfer>
+      <feMerge><feMergeNode in="bb"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="neonGlow" filterUnits="userSpaceOnUse" x="-100" y="-100" width="1640" height="1100" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="near"/>
+      <feFlood flood-color="#f0b04e"/>
+      <feComposite in2="near" operator="in" result="g1"/>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="16" result="far"/>
+      <feFlood flood-color="#b8701f"/>
+      <feComposite in2="far" operator="in" result="g2"/>
+      <feMerge><feMergeNode in="g2"/><feMergeNode in="g1"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+</svg>
+
+<div class="app" id="app">
+  <header class="topbar glass">
+    <div class="brand">
+      <span class="bolt"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="url(#gBolt)" d="M13.6 1.8 4.2 13.6h6.5l-1.5 8.6 9.6-12h-6.7z"/></svg></span>
+      <span class="word" id="brand-name">zap</span>
+      <span class="tagline">epoll TCP server</span>
+    </div>
+    <div class="grow"></div>
+    <div class="seg" role="tablist" aria-label="View">
+      <span class="seg-thumb" aria-hidden="true"></span>
+      <button role="tab" id="tab-live" aria-controls="panel-live" aria-selected="true">Live</button>
+      <button role="tab" id="tab-bench" aria-controls="panel-bench" aria-selected="false" tabindex="-1">Benchmarks</button>
+    </div>
+    <div class="grow"></div>
+    <div class="pill status" id="status" data-mode="connecting">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="status-label">Connecting…</span>
+      <span class="where" id="status-where"></span>
+      <span class="ctl" id="replay-ctl" hidden>
+        <button class="icon-btn" id="btn-play" aria-label="Pause replay">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-pause" fill="currentColor" d="M4.5 3h2.6v10H4.5zM8.9 3h2.6v10H8.9z"/><path class="i-play" fill="currentColor" d="M5 3.2v9.6l8-4.8z" style="display:none"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-restart" aria-label="Restart replay">
+          <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.3 6.2A5 5 0 1 1 3 9.5"/><path d="M3 2.6v3.8h3.8"/></svg>
+        </button>
+      </span>
+    </div>
+    <label class="pill glass-ctl" title="Liquid Glass: clear to tinted">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor" opacity=".6"/></svg>
+      <span>Glass</span>
+      <input type="range" id="glass" min="0" max="100" value="35" aria-label="Glass effect, from clear to tinted">
+    </label>
+  </header>
+
+  <main>
+    <!-- ===================================================== LIVE -->
+    <section id="panel-live" role="tabpanel" aria-labelledby="tab-live">
+      <div class="banner glass" id="banner" hidden>
+        <span class="ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path fill="currentColor" d="M5 3.2v9.6l8-4.8z"/></svg></span>
+        <div class="txt" id="banner-text"></div>
+        <button class="btn" id="btn-copy" hidden>Copy command</button>
+      </div>
+
+      <div class="layout">
+        <article class="card glass s8" id="card-rps">
+          <div class="card-head">
+            <div><h2 class="card-title">Requests per second</h2><p class="card-sub">All event loops, last two minutes</p></div>
+            <button class="chip" data-table="rps" aria-pressed="false">Table</button>
+          </div>
+          <div class="hero-row">
+            <span class="num hero-num" id="hero-rps">—</span><span class="unit">req/s</span>
+            <span class="hero-peak" id="hero-peak"></span>
+          </div>
+          <div class="chart-wrap"><div id="ch-rps"></div></div>
+          <div class="table-wrap" hidden></div>
+        </article>
+
+        <div class="tiles s4">
+          <article class="tile glass">
+            <div class="tile-label">Active connections</div>
+            <div class="tile-value"><span class="num tile-num" id="t-conns">—</span></div>
+            <div class="tile-sub" id="t-conns-sub">&nbsp;</div>
+            <div class="spark" id="t-conns-spark"></div>
+          </article>
+          <article class="tile glass">
+            <div class="tile-label">Bandwidth</div>
+            <div class="tile-value"><span class="num tile-num" id="t-bw">—</span><span class="unit">MB/s</span></div>
+            <div class="tile-sub" id="t-bw-sub">&nbsp;</div>
+            <div class="spark" id="t-bw-spark"></div>
+          </article>
+          <article class="tile glass">
+            <div class="tile-label">Memory (RSS)</div>
+            <div class="tile-value"><span class="num tile-num" id="t-mem">—</span><span class="unit">MB</span></div>
+            <div class="tile-sub" id="t-mem-sub">&nbsp;</div>
+            <div class="spark" id="t-mem-spark"></div>
+          </article>
+          <article class="tile glass">
+            <div class="tile-label">Threads</div>
+            <div class="tile-value"><span class="num tile-num" id="t-thr">—</span></div>
+            <div class="tile-sub" id="t-thr-sub">&nbsp;</div>
+            <div class="spark" id="t-thr-spark"></div>
+          </article>
+        </div>
+
+        <article class="card glass s6">
+          <div class="card-head">
+            <div><h2 class="card-title">Active connections</h2><p class="card-sub">Open TCP connections across all loops</p></div>
+            <button class="chip" data-table="conns" aria-pressed="false">Table</button>
+          </div>
+          <div class="chart-wrap"><div id="ch-conns"></div></div>
+          <div class="table-wrap" hidden></div>
+        </article>
+
+        <article class="card glass s6">
+          <div class="card-head">
+            <div><h2 class="card-title">Memory</h2><p class="card-sub">Process RSS and the reserved buffer pool</p></div>
+            <button class="chip" data-table="mem" aria-pressed="false">Table</button>
+          </div>
+          <div class="chart-wrap"><div id="ch-mem"></div></div>
+          <div class="table-wrap" hidden></div>
+        </article>
+
+        <article class="card glass s6">
+          <div class="card-head">
+            <div><h2 class="card-title">Event loops</h2><p class="card-sub">Connections per loop (the acceptor hands them out round-robin)</p></div>
+            <button class="chip" data-table="loops" aria-pressed="false">Table</button>
+          </div>
+          <div class="chart-wrap"><div id="ch-loops"></div></div>
+          <div class="table-wrap" hidden></div>
+          <p class="card-foot" id="loops-foot"></p>
+        </article>
+
+        <article class="card glass s3">
+          <div class="card-head"><div><h2 class="card-title">Health</h2><p class="card-sub">Totals since start</p></div></div>
+          <dl class="kv" id="health"></dl>
+        </article>
+
+        <article class="card glass s3">
+          <div class="card-head"><div><h2 class="card-title">Configuration</h2><p class="card-sub">As started</p></div></div>
+          <dl class="kv" id="config"></dl>
+        </article>
+      </div>
+    </section>
+
+    <!-- ===================================================== BENCHMARKS -->
+    <section id="panel-bench" role="tabpanel" aria-labelledby="tab-bench" hidden>
+      <div class="empty glass" id="bench-empty" hidden>No benchmark data is embedded yet. Run <code>python3 scripts/bench.py</code>, then rebuild.</div>
+      <div id="bench-body">
+        <article class="card glass bench-hero">
+          <div>
+            <div class="eyebrow" id="bh-eyebrow"></div>
+            <div><span class="num bh-num" id="bh-factor">—</span></div>
+            <p class="bh-caption" id="bh-caption"></p>
+            <p class="bh-note">Large figures: epoll reactor. “vs”: thread per connection.</p>
+          </div>
+          <div class="cmp-grid" id="cmp-grid"></div>
+        </article>
+
+        <div class="section-head">
+          <h2>Connection scaling</h2>
+          <div class="legend">
+            <span class="lk"><i style="background:var(--baby)"></i>epoll reactor, 1 I/O thread</span>
+            <span class="lk"><i style="background:var(--slate)"></i>thread per connection</span>
+          </div>
+        </div>
+        <div class="layout">
+          <article class="card glass s4">
+            <div class="card-head"><div><h2 class="card-title">Throughput</h2><p class="card-sub">Requests per second, 64-byte echo</p></div><button class="chip" data-table="thr" aria-pressed="false">Table</button></div>
+            <div class="chart-wrap"><div id="ch-thr"></div></div><div class="table-wrap" hidden></div>
+          </article>
+          <article class="card glass s4">
+            <div class="card-head"><div><h2 class="card-title">Tail latency</h2><p class="card-sub">p99 round trip in milliseconds</p></div><button class="chip" data-table="lat" aria-pressed="false">Table</button></div>
+            <div class="chart-wrap"><div id="ch-lat"></div></div><div class="table-wrap" hidden></div>
+          </article>
+          <article class="card glass s4">
+            <div class="card-head"><div><h2 class="card-title">Server memory</h2><p class="card-sub">Peak RSS in MB</p></div><button class="chip" data-table="bmem" aria-pressed="false">Table</button></div>
+            <div class="chart-wrap"><div id="ch-bmem"></div></div><div class="table-wrap" hidden></div>
+          </article>
+        </div>
+
+        <div class="section-head"><h2>Throughput limits</h2></div>
+        <div class="layout">
+          <article class="card glass s6">
+            <div class="card-head"><div><h2 class="card-title">Payload size</h2><p class="card-sub">MB/s each way, 100 connections</p></div><button class="chip" data-table="pay" aria-pressed="false">Table</button></div>
+            <div class="chart-wrap"><div id="ch-pay"></div></div><div class="table-wrap" hidden></div>
+          </article>
+          <article class="card glass s6">
+            <div class="card-head"><div><h2 class="card-title">Pipelining</h2><p class="card-sub">Requests per second, 100 connections, 64 B</p></div><button class="chip" data-table="pipe" aria-pressed="false">Table</button></div>
+            <div class="chart-wrap"><div id="ch-pipe"></div></div><div class="table-wrap" hidden></div>
+          </article>
+          <article class="card glass s12">
+            <div class="card-head"><div><h2 class="card-title">Worker pool vs inline</h2><p class="card-sub">Requests per second when every request makes a 1 ms blocking call (200 connections)</p></div><button class="chip" data-table="pool" aria-pressed="false">Table</button></div>
+            <div class="chart-wrap"><div id="ch-pool"></div></div><div class="table-wrap" hidden></div>
+          </article>
+          <article class="card glass s12 notes">
+            <div class="card-head"><div><h2 class="card-title">How to read these numbers</h2></div></div>
+            <ul id="notes"></ul>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>Metrics from <code>GET /api/stats</code>, polled every second. Nothing leaves this machine.</span>
+    <span id="foot-right"></span>
+  </footer>
+</div>
+<div class="sr-only" aria-live="polite" id="announce"></div>
+
+<script id="bench-data" type="application/json">{"machine":{"cpus":2,"kernel":"6.18.44-fc-v1422","date":"2026-12-09","note":"Client and server run on the same machine over loopback"},"scaling":[{"conns":10,"epoll":{"label":"epoll   c=10","conns":10,"threads":1,"size":64,"pipeline":1,"connected":10,"connect_failed":0,"errors":0,"bad":0,"requests":1233254,"seconds":6.0,"rps":205542.3,"mb_per_s":13.98,"lat_us":{"min":25.9,"mean":48.6,"p50":41.0,"p90":67.6,"p99":109.6,"p999":311.3,"max":18527.8},"server":{"peak_rss_mb":4.02734375,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},"baseline":{"label":"thread/conn c=10","conns":10,"threads":1,"size":64,"pipeline":1,"connected":10,"connect_failed":0,"errors":0,"bad":0,"requests":602756,"seconds":6.0,"rps":100459.3,"mb_per_s":6.83,"lat_us":{"min":7.5,"mean":99.5,"p50":92.2,"p90":139.3,"p99":290.8,"p999":892.9,"max":21652.5},"server":{"peak_rss_mb":3.703125,"threads":11},"server_cmd":"baseline_server --port 9101"}},{"conns":100,"epoll":{"label":"epoll   c=100","conns":100,"threads":1,"size":64,"pipeline":1,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":1326428,"seconds":6.0,"rps":221071.3,"mb_per_s":15.03,"lat_us":{"min":277.4,"mean":452.3,"p50":389.1,"p90":630.8,"p99":1015.8,"p999":2490.4,"max":12618.5},"server":{"peak_rss_mb":4.03515625,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},"baseline":{"label":"thread/conn c=100","conns":100,"threads":1,"size":64,"pipeline":1,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":750154,"seconds":6.0,"rps":125025.7,"mb_per_s":8.5,"lat_us":{"min":17.4,"mean":799.7,"p50":770.0,"p90":942.1,"p99":1392.6,"p999":3047.4,"max":11506.6},"server":{"peak_rss_mb":4.8671875,"threads":101},"server_cmd":"baseline_server --port 9101"}},{"conns":1000,"epoll":{"label":"epoll   c=1000","conns":1000,"threads":1,"size":64,"pipeline":1,"connected":1000,"connect_failed":0,"errors":0,"bad":0,"requests":1226554,"seconds":6.0,"rps":204425.7,"mb_per_s":13.9,"lat_us":{"min":3309.9,"mean":4890.0,"p50":4325.4,"p90":6815.7,"p99":10223.6,"p999":15073.3,"max":21457.2},"server":{"peak_rss_mb":4.15234375,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},"baseline":{"label":"thread/conn c=1000","conns":1000,"threads":1,"size":64,"pipeline":1,"connected":1000,"connect_failed":0,"errors":0,"bad":0,"requests":637799,"seconds":6.0,"rps":106299.8,"mb_per_s":7.23,"lat_us":{"min":5206.8,"mean":9393.9,"p50":9175.0,"p90":10485.8,"p99":12845.1,"p999":23593.0,"max":31218.3},"server":{"peak_rss_mb":16.20703125,"threads":1001},"server_cmd":"baseline_server --port 9101"}},{"conns":5000,"epoll":{"label":"epoll   c=5000","conns":5000,"threads":1,"size":64,"pipeline":1,"connected":5000,"connect_failed":0,"errors":0,"bad":0,"requests":1112905,"seconds":6.0,"rps":185484.2,"mb_per_s":12.61,"lat_us":{"min":17585.7,"mean":26812.9,"p50":24903.7,"p90":37224.4,"p99":48234.5,"p999":67108.9,"max":246911.8},"server":{"peak_rss_mb":4.75390625,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},"baseline":{"label":"thread/conn c=5000","conns":5000,"threads":1,"size":64,"pipeline":1,"connected":5000,"connect_failed":0,"errors":0,"bad":0,"requests":425552,"seconds":6.0,"rps":70925.3,"mb_per_s":4.82,"lat_us":{"min":57643.1,"mean":69703.8,"p50":67108.9,"p90":79691.8,"p99":98566.1,"p999":103809.0,"max":105356.5},"server":{"peak_rss_mb":66.83203125,"threads":5001},"server_cmd":"baseline_server --port 9101"}},{"conns":10000,"epoll":{"label":"epoll   c=10000","conns":10000,"threads":1,"size":64,"pipeline":1,"connected":10000,"connect_failed":0,"errors":0,"bad":0,"requests":980240,"seconds":6.0,"rps":163373.3,"mb_per_s":11.11,"lat_us":{"min":45213.3,"mean":60483.7,"p50":60293.1,"p90":72351.7,"p99":81788.9,"p999":92274.7,"max":545836.1},"server":{"peak_rss_mb":5.48828125,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},"baseline":{"label":"thread/conn c=10000","conns":10000,"threads":1,"size":64,"pipeline":1,"connected":10000,"connect_failed":0,"errors":0,"bad":0,"requests":363168,"seconds":6.0,"rps":60528.0,"mb_per_s":4.12,"lat_us":{"min":133828.5,"mean":160998.1,"p50":157286.4,"p90":190840.8,"p99":201326.6,"p999":203423.7,"max":204973.4},"server":{"peak_rss_mb":130.20703125,"threads":10001},"server_cmd":"baseline_server --port 9101"}}],"payload":[{"label":"size=64","conns":100,"threads":1,"size":64,"pipeline":1,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":1195791,"seconds":6.0,"rps":199298.5,"mb_per_s":13.55,"lat_us":{"min":240.5,"mean":501.7,"p50":479.2,"p90":679.9,"p99":1015.8,"p999":2048.0,"max":9697.1},"server":{"peak_rss_mb":4.0234375,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},{"label":"size=512","conns":100,"threads":1,"size":512,"pipeline":1,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":1208648,"seconds":6.0,"rps":201441.3,"mb_per_s":103.94,"lat_us":{"min":221.2,"mean":496.3,"p50":442.4,"p90":770.0,"p99":999.4,"p999":1753.1,"max":3913.4},"server":{"peak_rss_mb":4.03125,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},{"label":"size=4096","conns":100,"threads":1,"size":4096,"pipeline":1,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":1104054,"seconds":6.0,"rps":184009.0,"mb_per_s":754.44,"lat_us":{"min":308.5,"mean":543.4,"p50":462.8,"p90":770.0,"p99":1392.6,"p999":2883.6,"max":11632.5},"server":{"peak_rss_mb":4.0390625,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},{"label":"size=16384","conns":100,"threads":1,"size":16384,"pipeline":1,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":743839,"seconds":6.0,"rps":123973.2,"mb_per_s":2031.67,"lat_us":{"min":547.8,"mean":806.4,"p50":761.9,"p90":983.0,"p99":1474.6,"p999":2326.5,"max":47712.1},"server":{"peak_rss_mb":4.0546875,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},{"label":"size=65536","conns":100,"threads":1,"size":65536,"pipeline":1,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":220755,"seconds":6.0,"rps":36792.5,"mb_per_s":2411.38,"lat_us":{"min":1686.7,"mean":2716.9,"p50":2523.1,"p90":3538.9,"p99":5701.6,"p999":17563.6,"max":18294.9},"server":{"peak_rss_mb":4.20703125,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"}],"pipeline":[{"label":"pipeline=1","conns":100,"threads":1,"size":64,"pipeline":1,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":1131456,"seconds":6.0,"rps":188576.0,"mb_per_s":12.82,"lat_us":{"min":224.4,"mean":530.2,"p50":479.2,"p90":696.3,"p99":1146.9,"p999":5046.3,"max":53246.8},"server":{"peak_rss_mb":4.03515625,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},{"label":"pipeline=4","conns":100,"threads":1,"size":64,"pipeline":4,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":4586920,"seconds":6.0,"rps":764486.7,"mb_per_s":51.99,"lat_us":{"min":270.5,"mean":523.0,"p50":483.3,"p90":704.5,"p99":1425.4,"p999":2916.4,"max":15637.1},"server":{"peak_rss_mb":4.03515625,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},{"label":"pipeline=16","conns":100,"threads":1,"size":64,"pipeline":16,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":17098304,"seconds":6.0,"rps":2849717.3,"mb_per_s":193.78,"lat_us":{"min":306.8,"mean":560.9,"p50":471.0,"p90":917.5,"p99":1228.8,"p999":1622.0,"max":6460.9},"server":{"peak_rss_mb":4.015625,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"},{"label":"pipeline=64","conns":100,"threads":1,"size":64,"pipeline":64,"connected":100,"connect_failed":0,"errors":0,"bad":0,"requests":35517312,"seconds":6.0,"rps":5919552.0,"mb_per_s":402.53,"lat_us":{"min":563.8,"mean":1079.1,"p50":909.3,"p90":1835.0,"p99":2129.9,"p999":2490.4,"max":4396.2},"server":{"peak_rss_mb":4.0390625,"threads":2},"server_cmd":"tcp_server --port 9100 --io-threads 1"}],"blocking":[{"label":"inline, 1 I/O thread","conns":200,"threads":1,"size":64,"pipeline":1,"connected":200,"connect_failed":0,"errors":0,"bad":0,"requests":5091,"seconds":6.0,"rps":848.5,"mb_per_s":0.06,"lat_us":{"min":216604.8,"mean":226782.0,"p50":226492.4,"p90":230686.7,"p99":260046.8,"p999":260348.7,"max":260348.7},"server":{"peak_rss_mb":4.1015625,"threads":2},"server_cmd":"tcp_server --port 9100 --block-us 1000 --io-threads 1","config":"inline, 1 I/O thread"},{"label":"inline, 2 I/O threads","conns":200,"threads":1,"size":64,"pipeline":1,"connected":200,"connect_failed":0,"errors":0,"bad":0,"requests":10410,"seconds":6.0,"rps":1735.0,"mb_per_s":0.12,"lat_us":{"min":110189.2,"mean":113124.1,"p50":113246.2,"p90":115343.4,"p99":116391.9,"p999":117440.5,"max":120048.9},"server":{"peak_rss_mb":4.40625,"threads":3},"server_cmd":"tcp_server --port 9100 --block-us 1000 --io-threads 2","config":"inline, 2 I/O threads"},{"label":"pool, 8 workers","conns":200,"threads":1,"size":64,"pipeline":1,"connected":200,"connect_failed":0,"errors":0,"bad":0,"requests":42793,"seconds":6.0,"rps":7132.2,"mb_per_s":0.48,"lat_us":{"min":21441.4,"mean":27912.7,"p50":27787.3,"p90":28311.6,"p99":31195.1,"p999":34603.0,"max":38077.5},"server":{"peak_rss_mb":4.24609375,"threads":10},"server_cmd":"tcp_server --port 9100 --block-us 1000 --io-threads 1 --workers 8","config":"pool, 8 workers"},{"label":"pool, 32 workers","conns":200,"threads":1,"size":64,"pipeline":1,"connected":200,"connect_failed":0,"errors":0,"bad":0,"requests":173718,"seconds":6.0,"rps":28953.0,"mb_per_s":1.97,"lat_us":{"min":4325.2,"mean":6899.8,"p50":6815.7,"p90":7471.1,"p99":7995.4,"p999":12189.7,"max":16411.0},"server":{"peak_rss_mb":4.61328125,"threads":34},"server_cmd":"tcp_server --port 9100 --block-us 1000 --io-threads 1 --workers 32","config":"pool, 32 workers"},{"label":"pool, 128 workers","conns":200,"threads":1,"size":64,"pipeline":1,"connected":200,"connect_failed":0,"errors":0,"bad":0,"requests":441675,"seconds":6.0,"rps":73612.5,"mb_per_s":5.01,"lat_us":{"min":1226.7,"mean":2715.6,"p50":2687.0,"p90":3801.1,"p99":5701.6,"p999":11010.0,"max":34230.5},"server":{"peak_rss_mb":5.859375,"threads":130},"server_cmd":"tcp_server --port 9100 --block-us 1000 --io-threads 1 --workers 128","config":"pool, 128 workers"}]}</script>
+<script id="replay-data" type="application/json">{"recorded_at":"2026-12-09","machine":{"cpus":2,"kernel":"6.18.44-fc-v1422"},"listen":"0.0.0.0:9200","config":{"io_threads":4,"workers":0,"work_us":0,"block_us":0,"max_frame":1048576,"high_water":4194304,"chunk_size":16384,"worker_queue":65536},"phases":["Idle","1,000 connections","5,000 connections","10,000 connections","200 connections, pipeline 16","Idle"],"samples":[{"t":0.0,"up":0.03,"phase":0,"active":0,"messages":0,"bytes_in":0,"bytes_out":0,"accepted":0,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":0,"worker_queue_depth":0,"rss_bytes":3940352,"peak_rss_bytes":3940352,"threads":6,"loops":[[0,0],[0,0],[0,0],[0,0]]},{"t":1.002,"up":1.04,"phase":0,"active":0,"messages":0,"bytes_in":0,"bytes_out":0,"accepted":0,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":0,"worker_queue_depth":0,"rss_bytes":4005888,"peak_rss_bytes":4005888,"threads":6,"loops":[[0,0],[0,0],[0,0],[0,0]]},{"t":2.002,"up":2.04,"phase":0,"active":0,"messages":0,"bytes_in":0,"bytes_out":0,"accepted":0,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":0,"worker_queue_depth":0,"rss_bytes":4005888,"peak_rss_bytes":4005888,"threads":6,"loops":[[0,0],[0,0],[0,0],[0,0]]},{"t":3.003,"up":3.04,"phase":0,"active":0,"messages":0,"bytes_in":0,"bytes_out":0,"accepted":0,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":0,"worker_queue_depth":0,"rss_bytes":4005888,"peak_rss_bytes":4005888,"threads":6,"loops":[[0,0],[0,0],[0,0],[0,0]]},{"t":4.002,"up":4.04,"phase":1,"active":0,"messages":0,"bytes_in":0,"bytes_out":0,"accepted":0,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":0,"worker_queue_depth":0,"rss_bytes":4005888,"peak_rss_bytes":4005888,"threads":6,"loops":[[0,0],[0,0],[0,0],[0,0]]},{"t":5.005,"up":5.04,"phase":1,"active":1000,"messages":144410,"bytes_in":9819880,"bytes_out":9819880,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5251072,"peak_rss_bytes":5251072,"threads":6,"loops":[[250,36530],[250,36219],[250,35962],[250,35699]]},{"t":6.005,"up":6.04,"phase":1,"active":1000,"messages":324179,"bytes_in":22044172,"bytes_out":22043968,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,80164],[250,80837],[250,80976],[250,82221]]},{"t":7.002,"up":7.04,"phase":1,"active":1000,"messages":486731,"bytes_in":33097708,"bytes_out":33097708,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,120063],[250,121088],[250,122011],[250,123594]]},{"t":8.002,"up":8.04,"phase":1,"active":1000,"messages":634086,"bytes_in":43117848,"bytes_out":43117780,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,157062],[250,157565],[250,158279],[250,161180]]},{"t":9.004,"up":9.04,"phase":1,"active":1000,"messages":768746,"bytes_in":52274728,"bytes_out":52274728,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,191555],[250,192085],[250,189442],[250,195692]]},{"t":10.002,"up":10.04,"phase":1,"active":1000,"messages":940834,"bytes_in":63976712,"bytes_out":63976576,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,235510],[250,236002],[250,229704],[250,239618]]},{"t":11.002,"up":11.04,"phase":1,"active":1000,"messages":1110256,"bytes_in":75497408,"bytes_out":75497408,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,278141],[250,279571],[250,269771],[250,282773]]},{"t":12.004,"up":12.04,"phase":1,"active":1000,"messages":1275069,"bytes_in":86704692,"bytes_out":86704692,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,318983],[250,321804],[250,311752],[250,322530]]},{"t":13.002,"up":13.04,"phase":1,"active":1000,"messages":1403879,"bytes_in":95463772,"bytes_out":95463772,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,351553],[250,353966],[250,343791],[250,354569]]},{"t":14.002,"up":14.04,"phase":1,"active":1000,"messages":1564332,"bytes_in":106374576,"bytes_out":106374576,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,392025],[250,392950],[250,384675],[250,394682]]},{"t":15.004,"up":15.04,"phase":1,"active":1000,"messages":1726673,"bytes_in":117413764,"bytes_out":117413764,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,432445],[250,434320],[250,425298],[250,434610]]},{"t":16.002,"up":16.04,"phase":1,"active":1000,"messages":1897854,"bytes_in":129054072,"bytes_out":129054072,"accepted":1000,"closed":0,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5255168,"peak_rss_bytes":5255168,"threads":6,"loops":[[250,473978],[250,477533],[250,468048],[250,478295]]},{"t":17.002,"up":17.04,"phase":2,"active":5000,"messages":2010651,"bytes_in":136724268,"bytes_out":136724268,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,502321],[1250,505849],[1250,495914],[1250,506567]]},{"t":18.002,"up":18.04,"phase":2,"active":5000,"messages":2165835,"bytes_in":147276780,"bytes_out":147276780,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,541020],[1250,544781],[1250,534616],[1250,545418]]},{"t":19.003,"up":19.04,"phase":2,"active":5000,"messages":2308231,"bytes_in":156959708,"bytes_out":156959708,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,576490],[1250,580457],[1250,570116],[1250,581168]]},{"t":20.005,"up":20.04,"phase":2,"active":5000,"messages":2442952,"bytes_in":166120736,"bytes_out":166120668,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,610283],[1250,614222],[1250,603822],[1250,614625]]},{"t":21.002,"up":21.04,"phase":2,"active":5000,"messages":2581301,"bytes_in":175528468,"bytes_out":175528468,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,644918],[1250,648829],[1250,638504],[1250,649050]]},{"t":22.002,"up":22.04,"phase":2,"active":5000,"messages":2727159,"bytes_in":185446812,"bytes_out":185446812,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,681189],[1250,685255],[1250,675047],[1250,685668]]},{"t":23.004,"up":23.04,"phase":2,"active":5000,"messages":2843454,"bytes_in":193354872,"bytes_out":193354804,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,710405],[1250,714149],[1250,704218],[1250,714682]]},{"t":24.002,"up":24.04,"phase":2,"active":5000,"messages":2958662,"bytes_in":201189016,"bytes_out":201189016,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,739352],[1250,742953],[1250,733028],[1250,743329]]},{"t":25.004,"up":25.04,"phase":2,"active":5000,"messages":3103250,"bytes_in":211021000,"bytes_out":211021000,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,775342],[1250,779199],[1250,769139],[1250,779570]]},{"t":26.002,"up":26.04,"phase":2,"active":5000,"messages":3241442,"bytes_in":220418056,"bytes_out":220417988,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,809711],[1250,813134],[1250,804592],[1250,814005]]},{"t":27.002,"up":27.04,"phase":2,"active":5000,"messages":3365382,"bytes_in":228845976,"bytes_out":228845976,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,840747],[1250,844376],[1250,835503],[1250,844759]]},{"t":28.004,"up":28.04,"phase":2,"active":5000,"messages":3502725,"bytes_in":238185300,"bytes_out":238185300,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,875172],[1250,878845],[1250,869453],[1250,879255]]},{"t":29.002,"up":29.04,"phase":2,"active":5000,"messages":3632151,"bytes_in":246986268,"bytes_out":246986268,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,907456],[1250,911104],[1250,901878],[1250,911728]]},{"t":30.007,"up":30.04,"phase":2,"active":5000,"messages":3757308,"bytes_in":255496944,"bytes_out":255496876,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,938336],[1250,942545],[1250,933167],[1250,943260]]},{"t":31.002,"up":31.04,"phase":2,"active":5000,"messages":3885492,"bytes_in":264213456,"bytes_out":264213456,"accepted":6000,"closed":1000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":5898240,"peak_rss_bytes":5898240,"threads":6,"loops":[[1250,970431],[1250,974460],[1250,965198],[1250,975403]]},{"t":32.002,"up":32.03,"phase":3,"active":10000,"messages":3973147,"bytes_in":270173996,"bytes_out":270173996,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,992536],[2500,996185],[2500,987306],[2500,997127]]},{"t":33.006,"up":33.04,"phase":3,"active":10000,"messages":4110340,"bytes_in":279503120,"bytes_out":279503120,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1026762],[2500,1030301],[2500,1021653],[2500,1031733]]},{"t":34.003,"up":34.04,"phase":3,"active":10000,"messages":4222246,"bytes_in":287112728,"bytes_out":287112728,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1055204],[2500,1058795],[2500,1049285],[2500,1058962]]},{"t":35.002,"up":35.03,"phase":3,"active":10000,"messages":4345889,"bytes_in":295520452,"bytes_out":295520316,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1086111],[2500,1089569],[2500,1080071],[2500,1090159]]},{"t":36.003,"up":36.04,"phase":3,"active":10000,"messages":4463636,"bytes_in":303527248,"bytes_out":303527248,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1115518],[2500,1119068],[2500,1109548],[2500,1119502]]},{"t":37.01,"up":37.04,"phase":3,"active":10000,"messages":4572764,"bytes_in":310947952,"bytes_out":310947816,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1142328],[2500,1146107],[2500,1137401],[2500,1146928]]},{"t":38.002,"up":38.03,"phase":3,"active":10000,"messages":4677724,"bytes_in":318085232,"bytes_out":318085164,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1168808],[2500,1172058],[2500,1163832],[2500,1173026]]},{"t":39.002,"up":39.03,"phase":3,"active":10000,"messages":4795053,"bytes_in":326063604,"bytes_out":326063400,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1198524],[2500,1201170],[2500,1193488],[2500,1201885]]},{"t":40.002,"up":40.03,"phase":3,"active":10000,"messages":4908910,"bytes_in":333805880,"bytes_out":333805744,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1226803],[2500,1230006],[2500,1221640],[2500,1230489]]},{"t":41.003,"up":41.04,"phase":3,"active":10000,"messages":5018358,"bytes_in":341248344,"bytes_out":341248276,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1254079],[2500,1257243],[2500,1249067],[2500,1257969]]},{"t":42.002,"up":42.03,"phase":3,"active":10000,"messages":5130369,"bytes_in":348865092,"bytes_out":348865092,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1282298],[2500,1285236],[2500,1276719],[2500,1286123]]},{"t":43.004,"up":43.04,"phase":3,"active":10000,"messages":5247847,"bytes_in":356853596,"bytes_out":356853596,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1311497],[2500,1314067],[2500,1306423],[2500,1315860]]},{"t":44.003,"up":44.04,"phase":3,"active":10000,"messages":5368836,"bytes_in":365080848,"bytes_out":365080848,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1341763],[2500,1344384],[2500,1336667],[2500,1346022]]},{"t":45.003,"up":45.04,"phase":3,"active":10000,"messages":5503693,"bytes_in":374251124,"bytes_out":374251124,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1375597],[2500,1377847],[2500,1371112],[2500,1379137]]},{"t":46.002,"up":46.03,"phase":3,"active":10000,"messages":5622395,"bytes_in":382322860,"bytes_out":382322860,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1405231],[2500,1406986],[2500,1400823],[2500,1409363]]},{"t":47.002,"up":47.04,"phase":3,"active":10000,"messages":5746180,"bytes_in":390740240,"bytes_out":390740240,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1436392],[2500,1437894],[2500,1431581],[2500,1440313]]},{"t":48.003,"up":48.04,"phase":3,"active":10000,"messages":5858305,"bytes_in":398364740,"bytes_out":398364672,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1464669],[2500,1465798],[2500,1459518],[2500,1468320]]},{"t":49.003,"up":49.04,"phase":3,"active":10000,"messages":5977592,"bytes_in":406476256,"bytes_out":406476256,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1494833],[2500,1495353],[2500,1489115],[2500,1498291]]},{"t":50.002,"up":50.03,"phase":3,"active":10000,"messages":6091260,"bytes_in":414205680,"bytes_out":414205680,"accepted":16000,"closed":6000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[2500,1523129],[2500,1523597],[2500,1517262],[2500,1527272]]},{"t":51.003,"up":51.04,"phase":4,"active":200,"messages":7390868,"bytes_in":502579024,"bytes_out":502579024,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,1846907],[50,1852941],[50,1839433],[50,1851587]]},{"t":52.002,"up":52.04,"phase":4,"active":200,"messages":9884900,"bytes_in":672173200,"bytes_out":672173200,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,2492331],[50,2485869],[50,2425401],[50,2481379]]},{"t":53.003,"up":53.04,"phase":4,"active":200,"messages":12283508,"bytes_in":835278544,"bytes_out":835277456,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,3120587],[50,3107677],[50,2955785],[50,3099539]]},{"t":54.003,"up":54.04,"phase":4,"active":200,"messages":14773700,"bytes_in":1004611600,"bytes_out":1004611600,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,3769611],[50,3750941],[50,3499881],[50,3753347]]},{"t":55.003,"up":55.04,"phase":4,"active":200,"messages":17187940,"bytes_in":1168779920,"bytes_out":1168779920,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,4369851],[50,4346925],[50,4123657],[50,4347507]]},{"t":56.002,"up":56.04,"phase":4,"active":200,"messages":19299220,"bytes_in":1312346960,"bytes_out":1312346960,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,4915755],[50,4904141],[50,4675913],[50,4803507]]},{"t":57.002,"up":57.04,"phase":4,"active":200,"messages":21482628,"bytes_in":1460818704,"bytes_out":1460818704,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,5434763],[50,5466541],[50,5241017],[50,5340307]]},{"t":58.002,"up":58.03,"phase":4,"active":200,"messages":23657652,"bytes_in":1608720336,"bytes_out":1608720336,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,5969195],[50,6006733],[50,5788729],[50,5892995]]},{"t":59.005,"up":59.04,"phase":4,"active":200,"messages":25782052,"bytes_in":1753179536,"bytes_out":1753178448,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,6534283],[50,6492061],[50,6278489],[50,6477555]]},{"t":60.002,"up":60.03,"phase":4,"active":200,"messages":28146820,"bytes_in":1913983760,"bytes_out":1913983760,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,7154747],[50,7105389],[50,6848937],[50,7037747]]},{"t":61.002,"up":61.03,"phase":4,"active":200,"messages":30777348,"bytes_in":2092859664,"bytes_out":2092859664,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,7828283],[50,7792957],[50,7531849],[50,7624259]]},{"t":62.002,"up":62.03,"phase":4,"active":200,"messages":33049268,"bytes_in":2247350224,"bytes_out":2247350224,"accepted":16200,"closed":16000,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[50,8366155],[50,8367901],[50,8123017],[50,8192195]]},{"t":63.002,"up":63.04,"phase":5,"active":0,"messages":34997540,"bytes_in":2379832720,"bytes_out":2379832720,"accepted":16200,"closed":16200,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[0,8861147],[0,8838829],[0,8605321],[0,8692243]]},{"t":64.002,"up":64.04,"phase":5,"active":0,"messages":34997540,"bytes_in":2379832720,"bytes_out":2379832720,"accepted":16200,"closed":16200,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[0,8861147],[0,8838829],[0,8605321],[0,8692243]]},{"t":65.002,"up":65.04,"phase":5,"active":0,"messages":34997540,"bytes_in":2379832720,"bytes_out":2379832720,"accepted":16200,"closed":16200,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[0,8861147],[0,8838829],[0,8605321],[0,8692243]]},{"t":66.002,"up":66.04,"phase":5,"active":0,"messages":34997540,"bytes_in":2379832720,"bytes_out":2379832720,"accepted":16200,"closed":16200,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[0,8861147],[0,8838829],[0,8605321],[0,8692243]]},{"t":67.002,"up":67.04,"phase":5,"active":0,"messages":34997540,"bytes_in":2379832720,"bytes_out":2379832720,"accepted":16200,"closed":16200,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[0,8861147],[0,8838829],[0,8605321],[0,8692243]]},{"t":68.002,"up":68.04,"phase":5,"active":0,"messages":34997540,"bytes_in":2379832720,"bytes_out":2379832720,"accepted":16200,"closed":16200,"protocol_errors":0,"pool_rejections":0,"read_pauses":0,"accept_errors":0,"chunks_in_use":0,"chunk_bytes_reserved":4194304,"worker_queue_depth":0,"rss_bytes":6684672,"peak_rss_bytes":6684672,"threads":6,"loops":[[0,8861147],[0,8838829],[0,8605321],[0,8692243]]}]}</script>
+<script>
+(() => {
+'use strict';
+
+const BRAND = 'zap';
+const ACCENT = '#7fd0ff', DEEMPH = '#7d8fb3', SURFACE = '#15284b';
+const WINDOW_S = 120, HISTORY = 150;
+const NS = 'http://www.w3.org/2000/svg';
+let uid = 0;
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+function h(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+function sv(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  if (attrs) for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function st(parent, x, y, str, cls, anchor) {
+  const t = sv('text', {x, y, class: cls, 'text-anchor': anchor || 'start', 'dominant-baseline': 'middle'}, parent);
+  t.textContent = str;   // labels are data: always textContent, never innerHTML
+  return t;
+}
+function readJSON(id) {
+  try { const t = document.getElementById(id).textContent.trim(); return t ? JSON.parse(t) : null; } catch (e) { return null; }
+}
+const BENCH = readJSON('bench-data');
+const REPLAY = readJSON('replay-data');
+
+/* ------------------------------------------------------------ formatting */
+const NF = {};
+const nf = d => NF[d] || (NF[d] = new Intl.NumberFormat('en-US', {minimumFractionDigits: d, maximumFractionDigits: d}));
+const fmt = {
+  int: v => nf(0).format(Math.round(v)),
+  fix: (v, d) => nf(d).format(v),
+  compact(v) {
+    const a = Math.abs(v);
+    if (a < 1e4) return nf(0).format(Math.round(v));
+    const t = s => s.replace(/\.0$/, '');
+    if (a < 1e6) return t(nf(a < 1e5 ? 1 : 0).format(v / 1e3)) + 'K';
+    return t(nf(a < 1e7 ? 1 : 0).format(v / 1e6)) + 'M';
+  },
+  ms: us => us >= 1000 ? nf(us >= 1e5 ? 0 : 1).format(us / 1000) + ' ms' : nf(0).format(us) + ' µs',
+  factor: x => (x >= 10 ? nf(0).format(x) : nf(1).format(x)) + '×',
+  bytes(b) {
+    if (b >= 1048576 && b % 1048576 === 0) return [nf(0).format(b / 1048576), 'MiB'];
+    if (b >= 1024 && b % 1024 === 0) return [nf(0).format(b / 1024), 'KiB'];
+    return [nf(0).format(b), 'B'];
+  },
+  size: b => b >= 1024 ? nf(0).format(b / 1024) + ' KiB' : b + ' B',
+  clock(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); },
+  uptime(s) {
+    s = Math.floor(s);
+    const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
+    return d ? `${d}d ${hh}h` : hh ? `${hh}h ${mm}m` : mm ? `${mm}m ${ss}s` : `${ss}s`;
+  },
+  conns: v => v >= 1000 ? nf(0).format(v / 1000) + 'K' : String(v),
+};
+
+function niceScale(maxVal, count) {
+  if (!(maxVal > 0)) return {max: 1, step: .25, ticks: [0, .25, .5, .75, 1]};
+  const raw = maxVal / count, mag = 10 ** Math.floor(Math.log10(raw)), n = raw / mag;
+  const step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag;
+  const max = Math.ceil(maxVal / step - 1e-9) * step;
+  const ticks = [];
+  for (let v = 0; v <= max + step * 1e-6; v += step) ticks.push(+v.toFixed(10));
+  return {max, step, ticks};
+}
+function tickFmt(max, step) {
+  if (max >= 1e4) {
+    const k = x => { const r = Math.round(x * 10) / 10; return (Number.isInteger(r) ? nf(0) : nf(1)).format(r); };
+    return v => v === 0 ? '0' : v >= 1e6 ? k(v / 1e6) + 'M' : k(v / 1e3) + 'K';
+  }
+  const dec = Math.min(3, (String(+step.toFixed(6)).split('.')[1] || '').length);
+  return v => nf(dec).format(v);
+}
+const lastNum = a => { for (let i = a.length - 1; i >= 0; i--) if (a[i] != null) return a[i]; return null; };
+const maxNum = a => a.reduce((m, v) => v != null && v > m ? v : m, 0);
+
+/* ------------------------------------------------------------ chart pieces */
+function hBar(x0, x1, y, hh, r) {
+  const w = x1 - x0; if (w <= 0.5) return '';
+  r = Math.min(r, hh / 2, w);
+  return `M${x0},${y}H${x1 - r}A${r},${r} 0 0 1 ${x1},${y + r}V${y + hh - r}A${r},${r} 0 0 1 ${x1 - r},${y + hh}H${x0}Z`;
+}
+function vBar(x, w, base, top, r) {
+  const hh = base - top; if (hh <= 0.5) return '';
+  r = Math.min(r, w / 2, hh);
+  return `M${x},${base}V${top + r}A${r},${r} 0 0 1 ${x + r},${top}H${x + w - r}A${r},${r} 0 0 1 ${x + w},${top + r}V${base}Z`;
+}
+
+class Tip {
+  constructor(host) { this.host = host; this.el = h('div', 'tip'); this.el.setAttribute('aria-hidden', 'true'); }
+  show(title, rows, x, y) {
+    const el = this.el;
+    el.replaceChildren(h('div', 'tt', title));
+    for (const r of rows) {                      // values lead, names follow
+      const row = h('div', 'row'), key = h('span', 'key');
+      key.style.background = r.color || 'transparent';
+      row.append(key, h('span', 'v', r.value), h('span', 'n', r.name));
+      el.append(row);
+    }
+    el.classList.add('show');
+    const hw = this.host.clientWidth, hh = this.host.clientHeight, tw = el.offsetWidth, th = el.offsetHeight;
+    let left = x + 16; if (left + tw > hw - 4) left = x - tw - 16; if (left < 4) left = 4;
+    let top = y - th / 2; top = Math.max(-8, Math.min(top, hh - th + 8));
+    el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+  }
+  hide() { this.el.classList.remove('show'); }
+}
+
+class LineChart {
+  constructor(host, o) {
+    this.host = host; this.o = o; this.id = ++uid; this.px = null; this.idx = null;
+    host.classList.add('chart'); host.tabIndex = 0; host.setAttribute('role', 'group');
+    host.setAttribute('aria-label', o.label + '. Use the arrow keys to read values, or the Table button to list them.');
+    this.tip = new Tip(host);
+    host.addEventListener('pointermove', e => { const r = host.getBoundingClientRect(); this.px = e.clientX - r.left; this.idx = null; this.showAt(); });
+    host.addEventListener('pointerleave', () => { this.px = null; if (document.activeElement !== host) this.clear(); });
+    host.addEventListener('keydown', e => this.onKey(e));
+    host.addEventListener('blur', () => { this.idx = null; if (this.px == null) this.clear(); });
+  }
+  onKey(e) {
+    const valid = this.valid || []; if (!valid.length) return;
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    if (keys.includes(e.key)) {
+      e.preventDefault();
+      let k = valid.indexOf(this.idx);
+      if (k < 0) k = e.key === 'ArrowRight' || e.key === 'Home' ? 0 : valid.length - 1;
+      else if (e.key === 'ArrowLeft') k = Math.max(0, k - 1);
+      else if (e.key === 'ArrowRight') k = Math.min(valid.length - 1, k + 1);
+      else k = e.key === 'Home' ? 0 : valid.length - 1;
+      this.idx = valid[k]; this.px = null; this.showAt();
+    } else if (e.key === 'Escape') { this.idx = null; this.clear(); }
+  }
+  set(d) { this.d = d; this.render(); }
+  render() {
+    const {host, o, d} = this;
+    if (!d || !host.clientWidth) return;              // hidden: render when shown
+    const W = Math.max(220, Math.floor(host.clientWidth)), H = o.height || 200;
+    let vmax = 0;
+    for (const s of d.series) for (const v of s.values) if (v != null && v > vmax) vmax = v;
+    const ys = niceScale(Math.max(vmax * 1.06, o.floor || 0), o.yTicks || 4);
+    const yf = tickFmt(ys.max, ys.step), yl = ys.ticks.map(yf);
+    const m = {l: Math.max(28, Math.max(...yl.map(s => s.length)) * 6.6 + 12), r: o.endLabels ? 70 : 14, t: 10, b: 24};
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const xv = d.x, [x0, x1] = d.xDomain || [xv[0], xv[xv.length - 1]];
+    const lx0 = Math.log10(x0), lx1 = Math.log10(x1);
+    const X = o.xLog ? v => m.l + (Math.log10(v) - lx0) / ((lx1 - lx0) || 1) * pw
+                     : v => m.l + (v - x0) / ((x1 - x0) || 1) * pw;
+    const Y = v => m.t + ph - v / ys.max * ph;
+    this.Y = Y; this.m = m;
+
+    const svg = sv('svg', {width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label});
+    const defs = sv('defs', null, svg);
+    ys.ticks.forEach((t, i) => {
+      const yy = Math.round(Y(t)) + .5;
+      sv('line', {x1: m.l, x2: m.l + pw, y1: yy, y2: yy, class: 'gl'}, svg);
+      st(svg, m.l - 8, yy, yl[i], 'tick', 'end');
+    });
+    let lastRight = -1e9;                            // x ticks; skip any that would collide
+    for (const t of (d.xTicks || xv)) {
+      if (t < Math.min(x0, x1) - 1e-9 || t > Math.max(x0, x1) + 1e-9) continue;
+      const lab = (d.xFmt || String)(t), w = lab.length * 6.4, xx = X(t);
+      let anchor = 'middle', left = xx - w / 2;
+      if (xx + w / 2 > W - 2) { anchor = 'end'; left = xx - w; }
+      if (left < m.l - 24) { anchor = 'start'; left = xx; }
+      if (left < lastRight + 8) continue;
+      st(svg, xx, H - 9, lab, 'tick', anchor);
+      lastRight = left + w;
+    }
+
+    this.pts = xv.map(X);
+    this.valid = xv.map((_, i) => i).filter(i => d.series.some(s => s.values[i] != null));
+    const ends = [];
+    d.series.forEach(s => {
+      const runs = []; let cur = null;
+      s.values.forEach((v, i) => {
+        if (v == null) { cur = null; return; }
+        if (!cur) runs.push(cur = []);
+        cur.push([X(xv[i]), Y(v)]);
+      });
+      if (!runs.length) return;
+      const P = p => p[0].toFixed(1) + ',' + p[1].toFixed(1);
+      if (s.area) {                                   // a ~10% wash, never a block
+        const gid = `ag${this.id}${s.key}`, base = Y(0).toFixed(1);
+        const lg = sv('linearGradient', {id: gid, x1: 0, y1: 0, x2: 0, y2: 1}, defs);
+        sv('stop', {offset: 0, 'stop-color': s.color, 'stop-opacity': .2}, lg);
+        sv('stop', {offset: 1, 'stop-color': s.color, 'stop-opacity': 0}, lg);
+        const ad = runs.map(r => `M${r[0][0].toFixed(1)},${base}` + r.map(p => 'L' + P(p)).join('') + `L${r[r.length - 1][0].toFixed(1)},${base}Z`).join('');
+        sv('path', {d: ad, fill: `url(#${gid})`}, svg);
+      }
+      const ld = runs.map(r => r.map((p, k) => (k ? 'L' : 'M') + P(p)).join('')).join('');
+      sv('path', {d: ld, class: 'line', stroke: s.color, filter: s.glow ? 'url(#fLine)' : null}, svg);
+      const lr = runs[runs.length - 1];
+      ends.push({s, x: lr[lr.length - 1][0], y: lr[lr.length - 1][1], v: lastNum(s.values)});
+    });
+    for (const e of ends) sv('circle', {cx: e.x, cy: e.y, r: 4, fill: e.s.color, stroke: SURFACE, 'stroke-width': 2}, svg);
+    if (o.endLabels && ends.length) {                 // direct labels only where the ends sit well apart
+      const sorted = ends.map(e => e.y).sort((a, b) => a - b);
+      if (sorted.every((v, i) => i === 0 || v - sorted[i - 1] >= 30)) for (const e of ends) {
+        const two = ends.length > 1;
+        st(svg, e.x + 10, e.y - (two ? 6 : 0), (e.s.endFmt || e.s.fmt)(e.v), 'val', 'start').setAttribute('filter', 'url(#fGold)');
+        if (two) st(svg, e.x + 10, e.y + 9, e.s.short || e.s.name, 'end-name', 'start');
+      }
+    }
+    const cg = sv('g', {class: 'crossg', style: 'display:none'}, svg);
+    sv('line', {x1: 0, x2: 0, y1: m.t, y2: m.t + ph, class: 'cross'}, cg);
+    this.dots = d.series.map(s => sv('circle', {r: 4.5, cx: 0, fill: s.color, stroke: SURFACE, 'stroke-width': 2}, cg));
+    this.cg = cg;
+    host.replaceChildren(svg, this.tip.el);
+    if (this.px != null || this.idx != null) this.showAt();
+  }
+  showAt() {
+    const d = this.d; if (!d || !this.pts || !this.valid.length) return;
+    let i = this.idx;
+    if (this.px != null) {                           // the crosshair finds the nearest x
+      let bd = Infinity;
+      for (const k of this.valid) { const dd = Math.abs(this.pts[k] - this.px); if (dd < bd) { bd = dd; i = k; } }
+    }
+    if (i == null) return;
+    const x = this.pts[i];
+    this.cg.setAttribute('transform', `translate(${x.toFixed(1)},0)`);
+    this.cg.style.display = '';
+    const rows = []; let ySum = 0, n = 0;
+    d.series.forEach((s, k) => {
+      const v = s.values[i], dot = this.dots[k];
+      if (v == null) { dot.style.display = 'none'; return; }
+      const y = this.Y(v); dot.style.display = ''; dot.setAttribute('cy', y); ySum += y; n++;
+      rows.push({name: s.name, color: s.color, value: s.fmt(v)});
+    });
+    this.tip.show(d.xLabel ? d.xLabel(i) : String(d.x[i]), rows, x, n ? ySum / n : this.m.t);
+  }
+  clear() { if (this.cg) this.cg.style.display = 'none'; this.tip.hide(); }
+}
+
+class BarChart {                                     // horizontal: o.horizontal, else columns
+  constructor(host, o) { this.host = host; this.o = o; host.classList.add('chart'); this.tip = new Tip(host); }
+  set(items) { this.items = items; this.render(); }
+  bind(hit, bar, it, x, y) {
+    hit.setAttribute('tabindex', '0');
+    hit.setAttribute('aria-label', `${it.label}: ${it.tip.rows[0].value} ${it.tip.rows[0].name}`);
+    const on = () => { bar.classList.add('lift'); this.tip.show(it.tip.title, it.tip.rows, x, y); };
+    const off = () => { bar.classList.remove('lift'); this.tip.hide(); };
+    hit.addEventListener('pointerenter', on); hit.addEventListener('pointerleave', off);
+    hit.addEventListener('focus', on); hit.addEventListener('blur', off);
+  }
+  render() {
+    const {host, o, items} = this;
+    if (!items || !host.clientWidth) return;
+    const W = Math.floor(host.clientWidth), vf = o.valFmt || fmt.compact;
+    let svg;
+    if (o.horizontal) {
+      const rowH = o.rowH || 36, H = items.length * rowH + 4;
+      const labelW = Math.min(W * .4, Math.max(...items.map(it => it.label.length)) * 6.9 + 6);
+      const x0 = labelW + 12, pw = Math.max(40, W - x0 - 66);
+      const vmax = Math.max(o.floor || 0, ...items.map(it => it.value)) || 1;
+      const thick = Math.min(12, Math.round(rowH * .3));
+      svg = sv('svg', {width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label});
+      sv('line', {x1: x0 + .5, x2: x0 + .5, y1: 2, y2: H - 2, class: 'gl'}, svg);
+      items.forEach((it, i) => {
+        const yc = i * rowH + rowH / 2 + 2, x1 = x0 + it.value / vmax * pw;
+        st(svg, labelW, yc, it.label, 'cat', 'end');
+        const bar = sv('path', {d: hBar(x0 + 1, x1, yc - thick / 2, thick, 4), fill: ACCENT, class: 'bar'}, svg);
+        st(svg, Math.max(x1, x0) + 9, yc, vf(it.value), 'val', 'start').setAttribute('filter', 'url(#fGold)');
+        this.bind(sv('rect', {x: 0, y: i * rowH + 2, width: W, height: rowH, class: 'hit'}, svg), bar, it, Math.max(x1, x0), yc);
+      });
+    } else {
+      const H = o.height || 220;
+      const vmax = Math.max(...items.map(it => it.value), 0);
+      const ys = niceScale(vmax * 1.14, 4), yf = tickFmt(ys.max, ys.step), yl = ys.ticks.map(yf);
+      const m = {l: Math.max(28, Math.max(...yl.map(s => s.length)) * 6.6 + 12), r: 8, t: 20, b: o.xTitle ? 42 : 26};
+      const pw = W - m.l - m.r, ph = H - m.t - m.b, Y = v => m.t + ph - v / ys.max * ph;
+      svg = sv('svg', {width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label});
+      ys.ticks.forEach((t, i) => {
+        const yy = Math.round(Y(t)) + .5;
+        sv('line', {x1: m.l, x2: m.l + pw, y1: yy, y2: yy, class: 'gl'}, svg);
+        st(svg, m.l - 8, yy, yl[i], 'tick', 'end');
+      });
+      const band = pw / items.length, bw = Math.min(24, band * .46);
+      items.forEach((it, i) => {
+        const cx = m.l + band * (i + .5), top = Y(it.value), base = Y(0);
+        const bar = sv('path', {d: vBar(cx - bw / 2, bw, base - 1, top, 4), fill: ACCENT, class: 'bar'}, svg);
+        st(svg, cx, top - 11, vf(it.value), 'val', 'middle').setAttribute('filter', 'url(#fGold)');
+        st(svg, cx, m.t + ph + 15, it.label, 'cat', 'middle');
+        this.bind(sv('rect', {x: cx - band / 2, y: m.t - 18, width: band, height: ph + 18, class: 'hit'}, svg), bar, it, cx, top);
+      });
+      if (o.xTitle) st(svg, m.l + pw / 2, H - 8, o.xTitle, 'axis-title', 'middle');
+    }
+    host.replaceChildren(svg, this.tip.el);
+  }
+}
+
+function spark(host, values) {
+  const W = Math.floor(host.clientWidth); if (!W) return;
+  const H = 30, v = values.slice(-40), valid = v.filter(x => x != null);
+  const svg = sv('svg', {width: W, height: H, viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true'});
+  if (valid.length > 1) {
+    const hi = Math.max(...valid) || 1, n = v.length;
+    const X = i => 4 + i / (n - 1) * (W - 8), Y = x => H - 4 - x / hi * (H - 9);
+    let d = '', pen = false, lx = 0, ly = 0;
+    v.forEach((x, i) => {
+      if (x == null) { pen = false; return; }
+      lx = X(i); ly = Y(x); d += (pen ? 'L' : 'M') + lx.toFixed(1) + ',' + ly.toFixed(1); pen = true;
+    });
+    sv('path', {d, fill: 'none', stroke: DEEMPH, 'stroke-width': 1.6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
+    sv('circle', {cx: lx, cy: ly, r: 3.2, fill: ACCENT, stroke: SURFACE, 'stroke-width': 1.5}, svg);
+  }
+  host.replaceChildren(svg);
+}
+
+/* ------------------------------------------------------------ tables (the accessible twin of every chart) */
+const TABLES = {};
+function fillTable(wrap, spec) {
+  const t = h('table', 'data');
+  t.append(h('caption', 'sr-only', spec.caption));
+  const hr = h('tr');
+  spec.head.forEach((c, i) => { const th = h('th', spec.num[i] ? 'n' : null, c); th.scope = 'col'; hr.append(th); });
+  const thead = h('thead'); thead.append(hr);
+  const tb = h('tbody');
+  for (const r of spec.rows) { const tr = h('tr'); r.forEach((c, i) => tr.append(h('td', spec.num[i] ? 'n' : null, c))); tb.append(tr); }
+  t.append(thead, tb);
+  wrap.replaceChildren(t);
+}
+function refreshOpenTables(panel) {
+  $$('.chip[aria-pressed="true"]', panel).forEach(b => fillTable(b.closest('.card').querySelector('.table-wrap'), TABLES[b.dataset.table]()));
+}
+
+/* ------------------------------------------------------------ live state */
+const state = {view: 'live', mode: 'connecting', pollTimer: 0, replayTimer: 0, rIdx: 0, playing: false};
+const S = {};
+function resetSeries() {
+  for (const k of ['t', 'wall', 'phase', 'rps', 'bw', 'inMB', 'outMB', 'active', 'rss', 'reserved', 'threads']) S[k] = [];
+  S.loops = []; S.last = null;
+}
+resetSeries();
+
+function ingest(j, wall) {
+  const prev = S.last, t = j.mono_ms / 1000;
+  let rps = null, inMB = null, outMB = null, loopRps = j.loops.map(() => null);
+  if (prev) {
+    const dt = t - prev.mono_ms / 1000, dm = j.totals.messages - prev.totals.messages;
+    if (dm < 0 || dt <= 0) resetSeries();           // server restarted: start a fresh timeline
+    else if (dt > .05) {
+      rps = dm / dt;
+      inMB = (j.totals.bytes_in - prev.totals.bytes_in) / dt / 1e6;
+      outMB = (j.totals.bytes_out - prev.totals.bytes_out) / dt / 1e6;
+      loopRps = j.loops.map((l, i) => prev.loops[i] ? Math.max(0, (l.messages - prev.loops[i].messages) / dt) : null);
+    }
+  }
+  S.t.push(t); S.wall.push(wall || null); S.phase.push(j.phase ?? null);
+  S.rps.push(rps); S.inMB.push(inMB); S.outMB.push(outMB); S.bw.push(inMB == null ? null : inMB + outMB);
+  S.active.push(j.totals.active); S.rss.push(j.totals.rss_bytes / 1e6);
+  S.reserved.push(j.totals.chunk_bytes_reserved / 1e6); S.threads.push(j.totals.threads);
+  S.loops = j.loops.map((l, i) => ({active: l.active, rps: loopRps[i]}));
+  for (const k of ['t', 'wall', 'phase', 'rps', 'bw', 'inMB', 'outMB', 'active', 'rss', 'reserved', 'threads'])
+    if (S[k].length > HISTORY) S[k].splice(0, S[k].length - HISTORY);
+  S.last = j;
+}
+
+let LC = null;
+function liveCharts() {
+  return LC || (LC = {
+    rps: new LineChart($('#ch-rps'), {label: 'Requests per second over the last two minutes', height: 216, floor: 10}),
+    conns: new LineChart($('#ch-conns'), {label: 'Active connections over the last two minutes', height: 180, floor: 10}),
+    mem: new LineChart($('#ch-mem'), {label: 'Resident memory and reserved buffer pool over the last two minutes', height: 180, endLabels: true, floor: 1}),
+    loops: new BarChart($('#ch-loops'), {label: 'Active connections per event loop', horizontal: true, valFmt: fmt.int, floor: 1}),
+  });
+}
+const sampleLabel = i => state.mode === 'replay'
+  ? `${fmt.clock(S.t[i])} · ${(REPLAY.phases || [])[S.phase[i]] || ''}`
+  : S.wall[i] ? new Date(S.wall[i]).toLocaleTimeString() : '';
+const setText = (sel, v) => { const e = $(sel); if (e.textContent !== v) e.textContent = v; };
+const orDash = (v, f) => v == null ? '—' : f(v);
+
+function renderLive() {
+  const j = S.last;
+  if (!j || state.view !== 'live') return;
+  const c = liveCharts(), tl = S.t[S.t.length - 1], T = j.totals;
+  const base = {
+    x: S.t, xDomain: [tl - WINDOW_S, tl], xTicks: [120, 90, 60, 30, 0].map(k => tl - k),
+    xFmt: v => { const ago = Math.round(tl - v); return ago <= 0 ? 'now' : '−' + ago + 's'; }, xLabel: sampleLabel,
+  };
+  const rps = lastNum(S.rps), bw = lastNum(S.bw);
+  setText('#hero-rps', orDash(rps, fmt.int));
+  const peak = maxNum(S.rps);
+  $('#hero-peak').replaceChildren(...(peak > 0 ? [document.createTextNode('Peak in window '), h('span', 'dig', fmt.int(peak))] : []));
+
+  setText('#t-conns', fmt.int(T.active));
+  setText('#t-conns-sub', `${fmt.int(T.accepted)} accepted since start`);
+  setText('#t-bw', orDash(bw, v => fmt.fix(v, 1)));
+  setText('#t-bw-sub', bw == null ? ' ' : `in ${fmt.fix(lastNum(S.inMB), 1)} · out ${fmt.fix(lastNum(S.outMB), 1)}`);
+  setText('#t-mem', fmt.fix(T.rss_bytes / 1e6, 1));
+  setText('#t-mem-sub', `peak ${fmt.fix(T.peak_rss_bytes / 1e6, 1)} MB · ${fmt.int(T.chunks_in_use)} buffers in use`);
+  setText('#t-thr', fmt.int(T.threads));
+  setText('#t-thr-sub', `serving ${fmt.int(T.active)} connections`);
+  spark($('#t-conns-spark'), S.active); spark($('#t-bw-spark'), S.bw);
+  spark($('#t-mem-spark'), S.rss); spark($('#t-thr-spark'), S.threads);
+
+  c.rps.set({...base, series: [{key: 'r', name: 'requests/s', color: ACCENT, values: S.rps, area: true, glow: true, fmt: fmt.int}]});
+  c.conns.set({...base, series: [{key: 'c', name: 'connections', color: ACCENT, values: S.active, area: true, glow: true, fmt: fmt.int}]});
+  const mb = v => fmt.fix(v, 1) + ' MB';
+  c.mem.set({...base, series: [
+    {key: 'm', name: 'resident memory', short: 'RSS', color: ACCENT, values: S.rss, glow: true, fmt: mb},
+    {key: 'p', name: 'buffer pool reserved', short: 'buffer pool', color: DEEMPH, values: S.reserved, fmt: mb},
+  ]});
+  c.loops.set(S.loops.map((l, i) => ({label: `Loop ${i}`, value: l.active, tip: {title: `Event loop ${i}`, rows: [
+    {name: 'connections', color: ACCENT, value: fmt.int(l.active)},
+    {name: 'requests/s', value: orDash(l.rps, fmt.int)},
+  ]}})));
+
+  const busiest = Math.max(0, ...S.loops.map(l => l.active));
+  $('#loops-foot').replaceChildren(...(T.active > 0 ? [
+    document.createTextNode('Busiest loop holds '), h('span', 'dig', fmt.fix(busiest / T.active * 100, 1) + '%'),
+    document.createTextNode(' of connections; an even split is '), h('span', 'dig', fmt.fix(100 / S.loops.length, 1) + '%'),
+    document.createTextNode('.')] : [document.createTextNode('No connections yet.')]));
+  const flag = n => n > 0 ? 'attention' : null;
+  kv($('#health'), [
+    {k: 'Accepted', v: fmt.int(T.accepted)},
+    {k: 'Closed', v: fmt.int(T.closed)},
+    {k: 'Protocol errors', v: fmt.int(T.protocol_errors), flag: flag(T.protocol_errors)},
+    {k: 'Accept errors', v: fmt.int(T.accept_errors), flag: flag(T.accept_errors)},
+    {k: 'Pool rejections', v: fmt.int(T.pool_rejections), flag: flag(T.pool_rejections)},
+    {k: 'Read pauses', v: fmt.int(T.read_pauses), u: 'backpressure'},
+    {k: 'Worker queue', v: fmt.int(T.worker_queue_depth)},
+  ]);
+  const C = j.config, bmf = b => fmt.bytes(b);
+  kv($('#config'), [
+    {k: 'Listening', v: j.listen, addr: true},
+    {k: 'Event loops', v: fmt.int(C.io_threads)},
+    {k: 'Workers', v: fmt.int(C.workers), u: C.workers ? '' : 'inline'},
+    {k: 'Max frame', v: bmf(C.max_frame)[0], u: bmf(C.max_frame)[1]},
+    {k: 'High water', v: bmf(C.high_water)[0], u: bmf(C.high_water)[1]},
+    {k: 'Buffer chunk', v: bmf(C.chunk_size)[0], u: bmf(C.chunk_size)[1]},
+    {k: 'Uptime', v: fmt.uptime(j.uptime_s)},
+  ]);
+  refreshOpenTables($('#panel-live'));
+  if (state.mode === 'replay') updateBanner();
+}
+
+function kv(dl, rows) {
+  const out = [];
+  for (const r of rows) {
+    const dt = h('dt', null, r.k);
+    if (r.flag) {
+      const f = h('span', 'flag');
+      f.append(warnIcon(), document.createTextNode(r.flag));
+      dt.append(f);
+    }
+    const dd = h('dd');
+    if (r.addr) dd.append(h('span', 'addr', r.v));
+    else { dd.append(h('span', 'dig', r.v)); if (r.u) dd.append(h('span', 'u', r.u)); }
+    out.push(dt, dd);
+  }
+  dl.replaceChildren(...out);
+}
+function warnIcon() {
+  const s = sv('svg', {viewBox: '0 0 16 16', 'aria-hidden': 'true'});
+  sv('path', {d: 'M8 1.6 15 14H1z', fill: 'currentColor'}, s);
+  sv('path', {d: 'M8 6v4M8 11.8v.2', stroke: '#1a1300', 'stroke-width': 1.6, 'stroke-linecap': 'round'}, s);
+  return s;
+}
+
+/* ------------------------------------------------------------ live tables */
+const recent = (f, n = 20) => { const rows = []; for (let i = S.t.length - 1; i >= 0 && rows.length < n; i--) rows.push(f(i)); return rows; };
+TABLES.rps = () => ({caption: 'Requests per second, newest first', head: ['Time', 'Requests/s'], num: [false, true],
+  rows: recent(i => [sampleLabel(i), orDash(S.rps[i], fmt.int)])});
+TABLES.conns = () => ({caption: 'Active connections, newest first', head: ['Time', 'Connections'], num: [false, true],
+  rows: recent(i => [sampleLabel(i), fmt.int(S.active[i])])});
+TABLES.mem = () => ({caption: 'Memory in MB, newest first', head: ['Time', 'RSS MB', 'Buffer pool MB'], num: [false, true, true],
+  rows: recent(i => [sampleLabel(i), fmt.fix(S.rss[i], 1), fmt.fix(S.reserved[i], 1)])});
+TABLES.loops = () => ({caption: 'Event loops', head: ['Loop', 'Connections', 'Requests/s'], num: [false, true, true],
+  rows: S.loops.map((l, i) => [`Loop ${i}`, fmt.int(l.active), orDash(l.rps, fmt.int)])});
+
+/* ------------------------------------------------------------ data sources: live polling, recorded replay */
+function setMode(mode) {
+  state.mode = mode;
+  const stEl = $('#status');
+  stEl.dataset.mode = mode;
+  const label = {connecting: 'Connecting…', live: 'Live', replay: 'Replay', reconnecting: 'Reconnecting…', offline: 'No server'}[mode];
+  setText('#status-label', label);
+  setText('#status-where', mode === 'live' || mode === 'reconnecting' ? location.host
+    : mode === 'replay' ? `recorded ${REPLAY.recorded_at}` : '');
+  $('#replay-ctl').hidden = mode !== 'replay';
+  $('#panel-live').classList.toggle('stale', mode === 'reconnecting');   // keep the frame, dim it
+  updateBanner();
+  $('#announce').textContent = mode === 'live' ? 'Connected to live server' : mode === 'replay' ? 'Playing a recorded session' : '';
+}
+
+const SERVE_CMD = './build/tcp_server --http-port 9080';
+function updateBanner() {
+  const b = $('#banner'), txt = $('#banner-text');
+  if (state.mode !== 'replay' && state.mode !== 'offline') { b.hidden = true; return; }
+  b.hidden = false;
+  $('#btn-copy').hidden = false;
+  const parts = [];
+  if (state.mode === 'replay') {
+    const N = REPLAY.samples.length, k = Math.max(0, state.rIdx - 1);
+    const ph = (REPLAY.phases || [])[REPLAY.samples[Math.min(k, N - 1)].phase] || '';
+    parts.push(document.createTextNode('Recorded session · '), h('b', null, ph), document.createTextNode(' · '),
+      h('span', 'dig', fmt.clock(REPLAY.samples[Math.min(k, N - 1)].t)), document.createTextNode(' of '),
+      h('span', 'dig', fmt.clock(REPLAY.samples[N - 1].t)), document.createTextNode('. For live data, run '));
+  } else {
+    parts.push(document.createTextNode('No server connected. Start one with '));
+  }
+  parts.push(h('code', null, SERVE_CMD), document.createTextNode(' and open port 9080.'));
+  txt.replaceChildren(...parts);
+}
+
+async function poll() {
+  clearTimeout(state.pollTimer);
+  try {
+    const r = await fetch('api/stats', {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (!j || !j.totals || !j.loops) throw new Error('unexpected payload');
+    if (state.mode !== 'live') { if (state.mode !== 'reconnecting') resetSeries(); setMode('live'); }
+    ingest(j, Date.now());
+    renderLive();
+  } catch (e) {
+    if (state.mode === 'connecting') { startReplay(null); return; }   // not served by tcp_server
+    if (state.mode === 'live') setMode('reconnecting');
+  }
+  state.pollTimer = setTimeout(poll, 1000);
+}
+
+function replaySample(k) {
+  const s = REPLAY.samples[k];
+  return {
+    mono_ms: s.t * 1000, uptime_s: s.up, listen: REPLAY.listen, config: REPLAY.config, phase: s.phase,
+    totals: {
+      accepted: s.accepted, closed: s.closed, active: s.active, messages: s.messages, bytes_in: s.bytes_in,
+      bytes_out: s.bytes_out, protocol_errors: s.protocol_errors, pool_rejections: s.pool_rejections,
+      read_pauses: s.read_pauses, accept_errors: s.accept_errors, chunks_in_use: s.chunks_in_use,
+      chunk_bytes_reserved: s.chunk_bytes_reserved, worker_queue_depth: s.worker_queue_depth,
+      rss_bytes: s.rss_bytes, peak_rss_bytes: s.peak_rss_bytes, threads: s.threads,
+    },
+    loops: s.loops.map(([a, m]) => ({active: a, messages: m})),
+  };
+}
+function startReplay(at) {
+  if (!REPLAY || !REPLAY.samples || REPLAY.samples.length < 2) { setMode('offline'); return; }
+  resetSeries();
+  const N = REPLAY.samples.length;
+  const upto = at != null && at > 0 ? Math.min(N, at) : Math.min(N, 16);   // start a little way in, so the charts have a past
+  for (let k = 0; k < upto; k++) ingest(replaySample(k));
+  state.rIdx = upto;
+  setMode('replay');
+  renderLive();
+  setPlaying(at == null);
+}
+function stepReplay() {
+  const N = REPLAY.samples.length;
+  if (state.rIdx >= N) { resetSeries(); state.rIdx = 0; }
+  ingest(replaySample(state.rIdx++));
+  renderLive();
+}
+function setPlaying(on) {
+  state.playing = on;
+  clearInterval(state.replayTimer);
+  if (on) state.replayTimer = setInterval(stepReplay, 1000);
+  const b = $('#btn-play');
+  b.setAttribute('aria-label', on ? 'Pause replay' : 'Play replay');
+  $('.i-pause', b).style.display = on ? '' : 'none';
+  $('.i-play', b).style.display = on ? 'none' : '';
+}
+
+/* ------------------------------------------------------------ benchmarks view */
+let BC = null;
+function renderBench() {
+  if (state.view !== 'bench') return;
+  if (!BENCH || !BENCH.scaling) { $('#bench-empty').hidden = false; $('#bench-body').hidden = true; return; }
+  const B = BENCH, sc = B.scaling, top = sc[sc.length - 1], e = top.epoll, b = top.baseline;
+  BC = BC || {
+    thr: new LineChart($('#ch-thr'), {label: 'Throughput against connection count, both servers', height: 210, xLog: true, endLabels: true}),
+    lat: new LineChart($('#ch-lat'), {label: 'p99 latency against connection count, both servers', height: 210, xLog: true, endLabels: true}),
+    mem: new LineChart($('#ch-bmem'), {label: 'Peak server memory against connection count, both servers', height: 210, xLog: true, endLabels: true}),
+    pay: new BarChart($('#ch-pay'), {label: 'Bandwidth by payload size', height: 230, xTitle: 'payload per request', valFmt: v => fmt.fix(v, v >= 100 ? 0 : 1)}),
+    pipe: new BarChart($('#ch-pipe'), {label: 'Requests per second by pipeline depth', height: 230, xTitle: 'requests in flight per connection'}),
+    pool: new BarChart($('#ch-pool'), {label: 'Requests per second with a 1 ms blocking call, by server configuration', horizontal: true, rowH: 40}),
+  };
+
+  // hero: the single number this view leads with
+  setText('#bh-eyebrow', `At ${fmt.int(top.conns)} concurrent connections`);
+  setText('#bh-factor', fmt.factor(e.rps / b.rps));
+  setText('#bh-caption', `the throughput of a thread-per-connection server, from ${fmt.int(e.server.threads)} threads instead of ${fmt.int(b.server.threads)}.`);
+  const cmp = (label, ev, eu, bv, bu, factor) => {
+    const d = h('div', 'cmp'), main = h('div', 'cmp-main'), bl = h('div', 'cmp-base');
+    main.append(h('span', 'num cmp-num', ev), h('span', 'unit', eu));
+    bl.append(document.createTextNode('vs'), h('span', 'dig dim', bv), h('span', 'unit', bu));
+    bl.title = 'thread-per-connection server';
+    d.append(h('div', 'cmp-label', label), main, bl, h('div', 'cmp-factor', factor));
+    return d;
+  };
+  const sp = (v, u) => { const s = fmt.ms(v).split(' '); return [s[0], s[1] || u]; };
+  const ep = sp(e.lat_us.p99), bp = sp(b.lat_us.p99);
+  $('#cmp-grid').replaceChildren(
+    cmp('Throughput', fmt.int(e.rps), 'req/s', fmt.int(b.rps), 'req/s', `${fmt.factor(e.rps / b.rps)} more`),
+    cmp('p99 latency', ep[0], ep[1], bp[0], bp[1], `${fmt.factor(b.lat_us.p99 / e.lat_us.p99)} lower`),
+    cmp('Peak memory', fmt.fix(e.server.peak_rss_mb, 1), 'MB', fmt.fix(b.server.peak_rss_mb, 1), 'MB', `${fmt.factor(b.server.peak_rss_mb / e.server.peak_rss_mb)} less`),
+    cmp('Threads', fmt.int(e.server.threads), 'threads', fmt.int(b.server.threads), '', 'fixed, not per connection'),
+  );
+
+  const xs = sc.map(r => r.conns);
+  const common = {x: xs, xTicks: xs, xFmt: fmt.conns, xLabel: i => `${fmt.int(xs[i])} connections`};
+  const two = (name, f, endFmt, pick) => [
+    {key: 'e', name: 'epoll reactor', short: 'epoll', color: ACCENT, glow: true, values: sc.map(r => pick(r.epoll)), fmt: f, endFmt},
+    {key: 'b', name: 'thread per connection', short: 'thread/conn', color: DEEMPH, values: sc.map(r => pick(r.baseline)), fmt: f, endFmt},
+  ];
+  BC.thr.set({...common, series: two('req/s', v => fmt.int(v) + ' req/s', fmt.compact, r => r.rps)});
+  BC.lat.set({...common, series: two('p99', v => fmt.fix(v, v >= 100 ? 0 : 1) + ' ms', v => fmt.fix(v, v >= 100 ? 0 : 1) + ' ms', r => r.lat_us.p99 / 1000)});
+  BC.mem.set({...common, series: two('MB', v => fmt.fix(v, 1) + ' MB', v => fmt.fix(v, 1) + ' MB', r => r.server.peak_rss_mb)});
+
+  BC.pay.set(B.payload.map(r => ({label: fmt.size(r.size), value: r.mb_per_s, tip: {title: `${fmt.size(r.size)} payload`, rows: [
+    {name: 'MB/s each way', color: ACCENT, value: fmt.fix(r.mb_per_s, 1)},
+    {name: 'requests/s', value: fmt.int(r.rps)}, {name: 'p99', value: fmt.ms(r.lat_us.p99)}]}})));
+  BC.pipe.set(B.pipeline.map(r => ({label: String(r.pipeline), value: r.rps, tip: {title: `${r.pipeline} in flight per connection`, rows: [
+    {name: 'requests/s', color: ACCENT, value: fmt.int(r.rps)},
+    {name: 'p50', value: fmt.ms(r.lat_us.p50)}, {name: 'p99', value: fmt.ms(r.lat_us.p99)}]}})));
+  BC.pool.set(B.blocking.map(r => ({label: r.config, value: r.rps, tip: {title: r.config, rows: [
+    {name: 'requests/s', color: ACCENT, value: fmt.int(r.rps)},
+    {name: 'p50', value: fmt.ms(r.lat_us.p50)}, {name: 'p99', value: fmt.ms(r.lat_us.p99)}]}})));
+
+  const M = B.machine || {}, little = top.conns / e.rps * 1000;
+  const li = (...parts) => { const el = h('li'); el.append(...parts.map(p => typeof p === 'string' ? document.createTextNode(p) : p)); return el; };
+  $('#notes').replaceChildren(
+    li(`Measured ${M.date ? 'on ' + M.date + ' ' : ''}on `, h('span', 'dig', String(M.cpus || '?')), ` vCPUs (Linux ${M.kernel || ''}). The load generator and the server share those cores over loopback, so treat absolute numbers as a floor.`),
+    li('Closed loop: each connection sends its next request when the previous reply arrives. That makes latency follow Little’s Law, latency ≈ connections ÷ throughput: ',
+      h('span', 'dig', fmt.int(top.conns)), ' ÷ ', h('span', 'dig', fmt.int(e.rps)), ' ≈ ', h('span', 'dig', fmt.fix(little, 1)), ' ms, against a measured p50 of ',
+      h('span', 'dig', fmt.fix(e.lat_us.p50 / 1000, 1)), ' ms. The milliseconds are queueing, not slowness.'),
+    li('Closed-loop generators under-report tail latency under overload (coordinated omission); an open-loop mode is on the roadmap.'),
+    li('Regenerate with ', h('code', null, 'python3 scripts/bench.py'), ', then rebuild so the server embeds the new numbers.'),
+  );
+  refreshOpenTables($('#panel-bench'));
+}
+
+TABLES.thr = () => ({caption: 'Throughput by connection count', head: ['Connections', 'epoll req/s', 'thread/conn req/s'], num: [true, true, true],
+  rows: BENCH.scaling.map(r => [fmt.int(r.conns), fmt.int(r.epoll.rps), fmt.int(r.baseline.rps)])});
+TABLES.lat = () => ({caption: 'Latency by connection count', head: ['Connections', 'epoll p50', 'epoll p99', 'thread/conn p50', 'thread/conn p99'], num: [true, true, true, true, true],
+  rows: BENCH.scaling.map(r => [fmt.int(r.conns), fmt.ms(r.epoll.lat_us.p50), fmt.ms(r.epoll.lat_us.p99), fmt.ms(r.baseline.lat_us.p50), fmt.ms(r.baseline.lat_us.p99)])});
+TABLES.bmem = () => ({caption: 'Peak memory and threads by connection count', head: ['Connections', 'epoll MB', 'epoll threads', 'thread/conn MB', 'thread/conn threads'], num: [true, true, true, true, true],
+  rows: BENCH.scaling.map(r => [fmt.int(r.conns), fmt.fix(r.epoll.server.peak_rss_mb, 1), fmt.int(r.epoll.server.threads), fmt.fix(r.baseline.server.peak_rss_mb, 1), fmt.int(r.baseline.server.threads)])});
+TABLES.pay = () => ({caption: 'Payload size', head: ['Payload', 'MB/s each way', 'Requests/s', 'p99'], num: [false, true, true, true],
+  rows: BENCH.payload.map(r => [fmt.size(r.size), fmt.fix(r.mb_per_s, 1), fmt.int(r.rps), fmt.ms(r.lat_us.p99)])});
+TABLES.pipe = () => ({caption: 'Pipelining', head: ['In flight', 'Requests/s', 'p50', 'p99'], num: [true, true, true, true],
+  rows: BENCH.pipeline.map(r => [String(r.pipeline), fmt.int(r.rps), fmt.ms(r.lat_us.p50), fmt.ms(r.lat_us.p99)])});
+TABLES.pool = () => ({caption: 'Worker pool vs inline', head: ['Configuration', 'Requests/s', 'p50', 'p99'], num: [false, true, true, true],
+  rows: BENCH.blocking.map(r => [r.config, fmt.int(r.rps), fmt.ms(r.lat_us.p50), fmt.ms(r.lat_us.p99)])});
+
+/* ------------------------------------------------------------ chrome: tabs, tables, glass, sheen */
+function setView(v, updateUrl) {
+  state.view = v;
+  const live = v === 'live';
+  for (const [tab, on] of [[$('#tab-live'), live], [$('#tab-bench'), !live]]) {
+    tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1;
+  }
+  $('#panel-live').hidden = !live; $('#panel-bench').hidden = live;
+  $('.seg').style.setProperty('--i', live ? 0 : 1);
+  if (updateUrl) try { history.replaceState(null, '', live ? '#live' : '#benchmarks'); } catch (e) { /* file: URLs in some browsers */ }
+  if (live) renderLive(); else renderBench();
+}
+
+function bindChrome() {
+  for (const tab of [$('#tab-live'), $('#tab-bench')]) {
+    tab.addEventListener('click', () => setView(tab.id === 'tab-live' ? 'live' : 'bench', true));
+    tab.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const next = state.view === 'live' ? 'bench' : 'live';
+      setView(next, true); $(next === 'live' ? '#tab-live' : '#tab-bench').focus();
+    });
+  }
+  $$('.chip[data-table]').forEach(btn => btn.addEventListener('click', () => {
+    const card = btn.closest('.card'), on = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(on));
+    btn.textContent = on ? 'Chart' : 'Table';
+    card.querySelector('.chart-wrap').hidden = on;
+    const tw = card.querySelector('.table-wrap');
+    tw.hidden = !on;
+    if (on) fillTable(tw, TABLES[btn.dataset.table]());
+    else if (state.view === 'live') renderLive(); else renderBench();
+  }));
+  $('#btn-play').addEventListener('click', () => setPlaying(!state.playing));
+  $('#btn-restart').addEventListener('click', () => startReplay(null));
+  $('#btn-copy').addEventListener('click', async () => {
+    const b = $('#btn-copy');
+    try { await navigator.clipboard.writeText(SERVE_CMD); b.textContent = 'Copied'; }
+    catch (e) { b.textContent = 'Copy failed'; }
+    setTimeout(() => { b.textContent = 'Copy command'; }, 1600);
+  });
+
+  const slider = $('#glass');
+  const apply = v => {
+    document.documentElement.style.setProperty('--g', (v / 100).toFixed(2));
+    slider.value = v;
+    slider.setAttribute('aria-valuetext', v < 34 ? 'clear' : v < 67 ? 'default' : 'tinted');
+  };
+  let g = 35;
+  try { const saved = localStorage.getItem('zap.glass'); if (saved !== null && !isNaN(+saved)) g = +saved; } catch (e) { /* storage blocked */ }
+  const q = new URLSearchParams(location.search);
+  if (q.has('glass')) g = +q.get('glass');
+  apply(Math.max(0, Math.min(100, g)));
+  slider.addEventListener('input', () => {
+    apply(+slider.value);
+    try { localStorage.setItem('zap.glass', slider.value); } catch (e) { /* storage blocked */ }
+  });
+
+  // the specular highlight follows the pointer across each glass panel
+  document.addEventListener('pointermove', e => {
+    const el = e.target instanceof Element ? e.target.closest('.glass') : null;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+    el.style.setProperty('--my', (e.clientY - r.top) + 'px');
+  }, {passive: true});
+
+  let lastW = 0, raf = 0;
+  new ResizeObserver(entries => {
+    const w = Math.round(entries[0].contentRect.width);
+    if (w === lastW) return;
+    lastW = w;
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => { if (state.view === 'live') renderLive(); else renderBench(); });
+  }).observe($('#app'));
+}
+
+function boot() {
+  document.title = `${BRAND} · dashboard`;
+  $('#brand-name').textContent = BRAND;
+  $('#foot-right').textContent = `${BRAND} · epoll TCP server`;
+  bindChrome();
+  const q = new URLSearchParams(location.search);
+  setView(location.hash === '#benchmarks' ? 'bench' : 'live', false);
+  const at = q.has('at') ? parseInt(q.get('at'), 10) : null;
+  if (/^https?:$/.test(location.protocol) && at == null) { setMode('connecting'); poll(); }
+  else startReplay(at);
+}
+boot();
+})();
+</script>
+</body>
+</html>
