@@ -22,7 +22,7 @@ jobs:
           - { os: ubuntu-24.04,     arch: x86_64 }
           - { os: ubuntu-24.04-arm, arch: arm64 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -32,6 +32,73 @@ jobs:
       - name: Link emulator smoke test
         run: python3 scripts/bench_links.py --quick --out links-smoke
 
+  macos:
+    name: macOS (arm64, kqueue)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(sysctl -n hw.ncpu)"
+      - name: Test
+        run: ./build/tests
+      - name: Load test over loopback
+        run: |
+          ./build/tcp_server --bind 127.0.0.1 --port 9000 --io-threads 2 &
+          server=$!
+          sleep 1
+          ./build/load_client --port 9000 --conns 1000 --threads 2 --duration 3 --warmup 1
+          ./build/load_client --port 9000 --conns 50 --threads 1 --duration 2 --warmup 0.5 --pipeline 16
+          ./build/load_client --port 9000 --conns 20 --threads 1 --duration 2 --warmup 0.5 --size 65536
+          kill -TERM "$server"
+          for i in $(seq 1 50); do
+            kill -0 "$server" 2>/dev/null || break
+            sleep 0.1
+          done
+          if kill -0 "$server" 2>/dev/null; then
+            echo "tcp_server did not shut down on SIGTERM"
+            kill -KILL "$server"
+            exit 1
+          fi
+          wait "$server"
+      - name: AddressSanitizer and UBSan
+        run: |
+          cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DSANITIZE=address,undefined
+          cmake --build build-asan --target tests -j"$(sysctl -n hw.ncpu)"
+          ./build-asan/tests
+      - name: ThreadSanitizer
+        run: |
+          cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DSANITIZE=thread
+          cmake --build build-tsan --target tests -j"$(sysctl -n hw.ncpu)"
+          ./build-tsan/tests
+
+  ios-simulator:
+    name: iOS simulator (arm64)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build for the iOS simulator
+        run: |
+          cmake -S . -B build-ios -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_MACOSX_BUNDLE=OFF \
+            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+          cmake --build build-ios --target tests tcp_server load_client -j"$(sysctl -n hw.ncpu)"
+      - name: Run the tests inside a simulated iPhone
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, ds in sorted(devices.items(), reverse=True) if "iOS" in runtime
+                     for d in ds if d["name"].startswith("iPhone")))')
+          echo "simulator: $udid"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl spawn "$udid" "$PWD/build-ios/tests"
+
   android:
     name: android build (${{ matrix.abi }})
     runs-on: ubuntu-24.04
@@ -40,7 +107,7 @@ jobs:
       matrix:
         abi: [arm64-v8a, x86_64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build with the Android NDK
         run: scripts/android_build.sh --abi ${{ matrix.abi }} --out build-android-${{ matrix.abi }}
       - name: Collect the binaries
@@ -58,7 +125,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -88,7 +155,7 @@ jobs:
           - { name: tsan,       san: "thread",            os: ubuntu-24.04,     arch: x86_64 }
           - { name: tsan,       san: "thread",            os: ubuntu-24.04-arm, arch: arm64 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Configure
         run: cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DSANITIZE=${{ matrix.san }}
       - name: Build
@@ -108,7 +175,7 @@ jobs:
           - { os: ubuntu-24.04,     arch: x86_64 }
           - { os: ubuntu-24.04-arm, arch: arm64 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

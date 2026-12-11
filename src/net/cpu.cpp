@@ -1,7 +1,11 @@
 #include "net/cpu.hpp"
 
-#include <sched.h>
+#include <sys/resource.h>
 #include <unistd.h>
+
+#if defined(__linux__)
+#include <sched.h>
+#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -9,9 +13,13 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "net/common.hpp"
+
 namespace net {
 
+#if defined(__linux__)
 static_assert(kMaxCpus <= CPU_SETSIZE, "cpu_set_t is too small for kMaxCpus");
+#endif
 
 namespace {
 
@@ -33,7 +41,7 @@ std::string_view trim(std::string_view s) {
 }
 
 // Reads a small text file into `buf`. Returns the number of bytes read, or -1.
-long read_small_file(const char* path, char* buf, std::size_t cap) {
+[[maybe_unused]] long read_small_file(const char* path, char* buf, std::size_t cap) {
     std::FILE* f = std::fopen(path, "r");
     if (!f) return -1;
     const std::size_t n = std::fread(buf, 1, cap - 1, f);
@@ -87,6 +95,8 @@ std::string format_cpu_list(const std::vector<int>& in) {
     }
     return out;
 }
+
+#if defined(__linux__)
 
 std::vector<int> current_affinity() {
     cpu_set_t set;
@@ -165,5 +175,39 @@ std::optional<double> cpu_freq_mhz(int cpu) {
     if (end == buf || khz <= 0) return std::nullopt;
     return khz / 1000.0;
 }
+
+#else  // Apple: no affinity, no /proc, no cpufreq
+
+std::vector<int> current_affinity() {
+    const long n = ::sysconf(_SC_NPROCESSORS_ONLN);
+    std::vector<int> cpus;
+    for (int c = 0; c < n && c < kMaxCpus; ++c) cpus.push_back(c);
+    return cpus;
+}
+
+std::vector<int> pin_to_cpus(const std::vector<int>&) {
+    errno = ENOTSUP;
+    return {};
+}
+
+std::optional<double> process_cpu_seconds(int pid) {
+    if (pid != static_cast<int>(::getpid())) return std::nullopt;
+    rusage ru{};
+    if (::getrusage(RUSAGE_SELF, &ru) != 0) return std::nullopt;
+    auto sec = [](const timeval& tv) { return static_cast<double>(tv.tv_sec) + static_cast<double>(tv.tv_usec) / 1e6; };
+    return sec(ru.ru_utime) + sec(ru.ru_stime);
+}
+
+std::optional<std::uint64_t> process_status_value(int pid, std::string_view key) {
+    if (pid != static_cast<int>(::getpid())) return std::nullopt;
+    if (key == "VmHWM") return peak_rss_bytes() / 1024;
+    if (key == "VmRSS") return current_rss_bytes() / 1024;
+    if (key == "Threads") return thread_count();
+    return std::nullopt;
+}
+
+std::optional<double> cpu_freq_mhz(int) { return std::nullopt; }
+
+#endif
 
 }  // namespace net

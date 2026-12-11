@@ -1,7 +1,5 @@
 #include "net/event_loop.hpp"
 
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -48,23 +46,15 @@ Connection* ConnectionPool::acquire() {
 }
 
 EventLoop::EventLoop(unsigned index, const ServerConfig& cfg, ThreadPool* workers)
-    : index_(index), cfg_(cfg), workers_(workers), chunks_(cfg.chunk_size), conns_(&chunks_) {
-    epfd_ = ::epoll_create1(EPOLL_CLOEXEC);
-    if (epfd_ < 0) die("epoll_create1");
-    wakefd_ = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (wakefd_ < 0) die("eventfd");
-    epoll_event ev{};
-    ev.events = EPOLLIN;
-    ev.data.ptr = nullptr;  // nullptr tags the wakeup fd; connections are never null
-    if (::epoll_ctl(epfd_, EPOLL_CTL_ADD, wakefd_, &ev) < 0) die("epoll_ctl(wakefd)");
+    : index_(index), cfg_(cfg), workers_(workers), poller_(kMaxEvents), chunks_(cfg.chunk_size), conns_(&chunks_) {
+    // nullptr tags the wakeup descriptor; connections are never null.
+    if (!poller_.add(wake_.fd(), ev::kRead, nullptr)) die("poller add(wakeup)");
 }
 
 EventLoop::~EventLoop() {
     join();
     // Close anything still open (shutdown path) and fds that were never set up.
     for (int fd : pending_fds_) ::close(fd);
-    if (wakefd_ >= 0) ::close(wakefd_);
-    if (epfd_ >= 0) ::close(epfd_);
 }
 
 void EventLoop::start() {
@@ -73,18 +63,14 @@ void EventLoop::start() {
 
 void EventLoop::stop() {
     quit_.store(true, std::memory_order_release);
-    std::uint64_t one = 1;
-    [[maybe_unused]] auto r = ::write(wakefd_, &one, sizeof one);
+    wake_.signal();
 }
 
 void EventLoop::join() {
     if (thread_.joinable()) thread_.join();
 }
 
-void EventLoop::wakeup() {
-    std::uint64_t one = 1;
-    [[maybe_unused]] auto r = ::write(wakefd_, &one, sizeof one);
-}
+void EventLoop::wakeup() { wake_.signal(); }
 
 void EventLoop::add_connection(int fd) {
     bool need_wake;
@@ -109,22 +95,20 @@ void EventLoop::post_completion(Completion&& done) {
 }
 
 void EventLoop::run() {
-    epoll_event events[kMaxEvents];
     std::vector<int> fds;
     std::vector<Completion> done;
 
     while (!quit_.load(std::memory_order_acquire)) {
-        const int n = ::epoll_wait(epfd_, events, kMaxEvents, -1);
+        const int n = poller_.wait(-1);
         if (n < 0) {
             if (errno == EINTR) continue;
-            std::perror("epoll_wait");
+            std::perror("poller wait");
             break;
         }
         for (int i = 0; i < n; ++i) {
-            void* tag = events[i].data.ptr;
+            void* tag = poller_.tag(i);
             if (tag == nullptr) {  // cross-thread inbox
-                std::uint64_t v;
-                [[maybe_unused]] auto r = ::read(wakefd_, &v, sizeof v);
+                wake_.drain();
                 {
                     std::lock_guard<std::mutex> lk(mu_);
                     fds.swap(pending_fds_);
@@ -150,17 +134,17 @@ void EventLoop::run() {
 
             auto* c = static_cast<Connection*>(tag);
             if (c->closing) continue;  // closed earlier in this same batch
-            const std::uint32_t ev = events[i].events;
-            if (ev & EPOLLERR) {
+            const std::uint32_t e = poller_.events(i);
+            if (e & ev::kError) {
                 close_connection(c);
                 continue;
             }
-            if (ev & (EPOLLIN | EPOLLRDHUP | EPOLLHUP)) on_readable(c, ev & (EPOLLRDHUP | EPOLLHUP));
-            if (!c->closing && (ev & EPOLLOUT)) flush(c);
+            if (e & (ev::kRead | ev::kPeerClosed | ev::kHangup)) on_readable(c, e & (ev::kPeerClosed | ev::kHangup));
+            if (!c->closing && (e & ev::kWrite)) flush(c);
         }
 
         // Deferred release: an fd closed in this batch may still have events
-        // later in `events[]` pointing at its Connection. Recycling only after
+        // later in the batch pointing at its Connection. Recycling only after
         // the batch means those pointers can never alias a *new* connection.
         for (Connection* c : to_free_) conns_.release(c);
         to_free_.clear();
@@ -186,11 +170,8 @@ void EventLoop::setup_connection(int fd) {
     c->closing = false;
     c->peer_closed = false;
     c->inflight = false;
-    c->interest = EPOLLIN | EPOLLRDHUP | EPOLLET;
-    epoll_event ev{};
-    ev.events = c->interest;
-    ev.data.ptr = c;
-    if (::epoll_ctl(epfd_, EPOLL_CTL_ADD, fd, &ev) < 0) {
+    c->interest = ev::kRead | ev::kPeerClosed | ev::kEdge;
+    if (!poller_.add(fd, c->interest, c)) {
         ::close(fd);
         c->id = 0;
         c->fd = -1;
@@ -202,14 +183,14 @@ void EventLoop::setup_connection(int fd) {
 }
 
 void EventLoop::on_readable(Connection* c, bool rdhup) {
-    // Edge-triggered: we must consume until EAGAIN (or a short read, which for
-    // stream sockets means the receive queue is drained -- see epoll(7)), or
+    // Edge-triggered (EPOLLET / EV_CLEAR): we must consume until EAGAIN (or a short
+    // read, which for stream sockets means the receive queue is drained), or
     // we will never be notified about the remaining bytes. If RDHUP is set we
     // keep reading until recv() returns 0 so we observe EOF.
     //
     // We read at most `high_water` bytes per round, process them, then go
     // again, so one fast client cannot balloon its input buffer.
-    while (!c->closing && !c->peer_closed && (c->interest & EPOLLIN)) {
+    while (!c->closing && !c->peer_closed && (c->interest & ev::kRead)) {
         bool drained = false;
         std::uint64_t got = 0;
         for (;;) {
@@ -298,8 +279,8 @@ void EventLoop::dispatch_to_worker(Connection* c, std::string_view payload) {
 void EventLoop::flush(Connection* c) {
     std::uint64_t sent = 0;
     while (c->out.readable() > 0) {
-        // MSG_NOSIGNAL: a peer that vanished gives EPIPE instead of killing us with SIGPIPE.
-        const ssize_t n = ::send(c->fd, c->out.peek(), c->out.readable(), MSG_NOSIGNAL);
+        // kSendFlags: a peer that vanished gives EPIPE instead of killing us with SIGPIPE.
+        const ssize_t n = ::send(c->fd, c->out.peek(), c->out.readable(), kSendFlags);
         if (n > 0) {
             c->out.consume(static_cast<std::size_t>(n));
             sent += static_cast<std::uint64_t>(n);
@@ -318,22 +299,18 @@ void EventLoop::flush(Connection* c) {
 }
 
 void EventLoop::update_interest(Connection* c) {
-    std::uint32_t want = EPOLLRDHUP | EPOLLET;
-    if (c->out.readable() > 0) want |= EPOLLOUT;
+    std::uint32_t want = ev::kPeerClosed | ev::kEdge;
+    if (c->out.readable() > 0) want |= ev::kWrite;
     const bool backlogged = c->out.readable() >= cfg_.high_water || c->in.readable() >= cfg_.high_water;
-    if (!backlogged && !c->peer_closed) want |= EPOLLIN;
+    if (!backlogged && !c->peer_closed) want |= ev::kRead;
     if (want == c->interest) return;
-    if ((c->interest & EPOLLIN) && !(want & EPOLLIN) && !c->peer_closed)
+    if ((c->interest & ev::kRead) && !(want & ev::kRead) && !c->peer_closed)
         stats_.read_pauses.fetch_add(1, std::memory_order_relaxed);
+    const std::uint32_t was = c->interest;
     c->interest = want;
-    epoll_event ev{};
-    ev.events = want;
-    ev.data.ptr = c;
-    // EPOLL_CTL_MOD re-evaluates readiness, so re-enabling EPOLLIN will fire an
-    // event if data arrived while we were paused.
-    if (::epoll_ctl(epfd_, EPOLL_CTL_MOD, c->fd, &ev) < 0) {
-        close_connection(c);
-    }
+    // Re-enabling reads re-evaluates readiness (EPOLL_CTL_MOD, or EV_ENABLE on kqueue),
+    // so data that arrived while we were paused fires an event right away.
+    if (!poller_.modify(c->fd, was, want, c)) close_connection(c);
 }
 
 void EventLoop::maybe_close(Connection* c) {
@@ -343,7 +320,7 @@ void EventLoop::maybe_close(Connection* c) {
 void EventLoop::close_connection(Connection* c) {
     if (c->closing) return;
     c->closing = true;
-    ::epoll_ctl(epfd_, EPOLL_CTL_DEL, c->fd, nullptr);
+    poller_.remove(c->fd);
     ::close(c->fd);
     c->fd = -1;
     c->id = 0;  // invalidates any in-flight worker completion

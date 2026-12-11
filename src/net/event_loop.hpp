@@ -1,11 +1,12 @@
 #pragma once
-// One epoll reactor per I/O thread ("one loop per thread").
+// One reactor per I/O thread ("one loop per thread"): epoll on Linux and Android,
+// kqueue on macOS and iOS (see platform.hpp).
 //
 // A connection is owned by exactly one loop for its whole life, so its
 // buffers and state are touched by one thread only and need no locks. The
 // only cross-thread traffic is:
-//   * acceptor  -> loop : new file descriptors      (mutex + eventfd wakeup)
-//   * worker    -> loop : finished request results (mutex + eventfd wakeup)
+//   * acceptor  -> loop : new file descriptors      (mutex + WakeFd wakeup)
+//   * worker    -> loop : finished request results (mutex + WakeFd wakeup)
 
 #include <atomic>
 #include <cstdint>
@@ -17,6 +18,7 @@
 
 #include "net/chunk_pool.hpp"
 #include "net/common.hpp"
+#include "net/platform.hpp"
 #include "net/thread_pool.hpp"
 
 namespace net {
@@ -61,7 +63,7 @@ struct Connection {
     explicit Connection(ChunkPool* pool) : in(pool), out(pool) {}
     int fd = -1;
     std::uint64_t id = 0;  // generation; 0 = dead. Guards against stale worker completions.
-    std::uint32_t interest = 0;  // events currently registered with epoll
+    std::uint32_t interest = 0;  // ev:: bits currently registered with the poller
     bool closing = false;
     bool peer_closed = false;
     bool inflight = false;  // a request is with the worker pool
@@ -135,8 +137,8 @@ private:
     unsigned index_;
     const ServerConfig& cfg_;
     ThreadPool* workers_;
-    int epfd_ = -1;
-    int wakefd_ = -1;
+    Poller poller_;
+    WakeFd wake_;
     std::thread thread_;
     std::atomic<bool> quit_{false};
 
@@ -144,12 +146,12 @@ private:
     std::mutex mu_;
     std::vector<int> pending_fds_;
     std::vector<Completion> pending_done_;
-    bool wakeup_pending_ = false;  // coalesce eventfd writes
+    bool wakeup_pending_ = false;  // coalesce wakeups: one signal per batch
 
     // Loop-thread-only state.
     ChunkPool chunks_;
     ConnectionPool conns_;
-    std::vector<Connection*> to_free_;  // released after each epoll batch
+    std::vector<Connection*> to_free_;  // released after each batch of events
     std::uint64_t next_id_ = 0;
 
     LoopStats stats_;

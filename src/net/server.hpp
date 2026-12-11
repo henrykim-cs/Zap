@@ -2,7 +2,7 @@
 // TcpServer: an acceptor thread + N EventLoops + optional worker ThreadPool,
 // plus an optional HTTP endpoint for the dashboard and /api/stats.
 //
-//            accept4()            round-robin            epoll (ET)
+//            accept()             round-robin        epoll / kqueue (ET)
 //   clients ----------> acceptor ------------> loop[0..N-1] <-----> sockets
 //                                                  |    ^
 //                                    submit(task)  v    | post_completion
@@ -16,6 +16,7 @@
 
 #include "net/admin_http.hpp"
 #include "net/event_loop.hpp"
+#include "net/platform.hpp"
 #include "net/thread_pool.hpp"
 
 namespace net {
@@ -60,9 +61,8 @@ private:
 
     ServerConfig cfg_;
     int listen_fd_ = -1;
-    int epfd_ = -1;
-    int stopfd_ = -1;
-    int sigfd_ = -1;
+    std::unique_ptr<Poller> poller_;  // the acceptor's: listen socket, stop wakeup, signals
+    std::unique_ptr<WakeFd> stop_;
     int reserve_fd_ = -1;  // spare fd for graceful EMFILE handling
     std::uint16_t bound_port_ = 0;
     std::uint64_t start_ns_ = 0;

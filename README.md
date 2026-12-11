@@ -1,6 +1,7 @@
-# High-Performance Multithreaded TCP Server (C++20, Linux epoll)
+# High-Performance Multithreaded TCP Server (C++20, epoll and kqueue)
 
-A from-scratch TCP server built on non-blocking sockets and edge-triggered `epoll`, with a
+A from-scratch TCP server built on non-blocking sockets and edge-triggered `epoll` (`kqueue` on
+macOS and iOS), with a
 "one event loop per thread" reactor, a bounded worker thread pool, a slab allocator for socket
 buffers, a load generator that drives 10,000 concurrent connections, a benchmark harness that
 compares it against a classic thread-per-connection server, and a **live metrics dashboard
@@ -40,6 +41,7 @@ flowchart LR
 | Component | File | What it does |
 |---|---|---|
 | `TcpServer` | `src/net/server.{hpp,cpp}` | Acceptor thread: `accept4` until `EAGAIN`, sets `TCP_NODELAY`, hands fds round-robin to loops. Handles SIGINT/SIGTERM via `signalfd` and shuts down gracefully. |
+| OS layer | `src/net/platform.{hpp,cpp}` | The only platform-specific code: `epoll`, `eventfd`, `signalfd` and `accept4` on Linux and Android; `kqueue`, pipes, `EVFILT_SIGNAL` and `SO_NOSIGPIPE` on macOS and iOS. Chosen at compile time, so Linux pays nothing for it. |
 | `EventLoop` | `src/net/event_loop.{hpp,cpp}` | One thread, one `epoll` instance (edge-triggered). Owns its connections end to end, so per-connection state needs **no locks**. |
 | `ThreadPool` | `src/net/thread_pool.hpp` | Mutex + condition variable task queue with a **bounded** depth. `submit()` never blocks the I/O thread; it returns `false` when full. |
 | `ChunkPool` / `Buffer` | `src/net/chunk_pool.hpp` | Per-loop slab allocator of 64-byte-aligned 16 KiB chunks plus a read/write-index buffer that borrows chunks lazily. |
@@ -175,7 +177,7 @@ never cut short by a RST.
 
 ## Build and run
 
-Requires Linux, CMake ≥ 3.16, and GCC ≥ 11 or Clang ≥ 14 (C++20).
+Requires Linux or macOS, CMake ≥ 3.16, and GCC ≥ 11 or Clang ≥ 14 (C++20).
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -282,6 +284,33 @@ them, and the battery temperature is logged, because phones throttle as they war
 `results/ANDROID.md` and `results/android.json` and appear as a new section of the dashboard's
 Benchmarks tab.
 
+### No Android phone? Use Qualcomm Device Cloud
+
+[Qualcomm Device Cloud](https://qdc.qualcomm.com/) lends real Snapdragon devices for free (sign in
+with a Qualcomm ID and request minutes for a device), and its mobile sessions expose `adb` through an
+SSH tunnel, so the benchmark runs unchanged:
+
+1. Create an SSH key if you don't have one (`ssh-keygen -t ed25519`) and add the public key in QDC.
+2. Start an interactive session on a mobile device and open its Connect dialog, which shows an
+   ADB port and a session ID.
+3. In one terminal, open the tunnel and leave it running (replace `ADB_PORT` and `SESSION_ID`):
+
+```bash
+ssh -i ~/.ssh/id_ed25519 -L ADB_PORT:saSESSION_ID.sa.svc.cluster.local:5037 -N sshtunnel@ssh.qdc.qualcomm.com
+```
+
+4. In a second terminal, from this repository:
+
+```bash
+adb -P ADB_PORT devices
+python3 scripts/bench_android.py --adb-port ADB_PORT
+```
+
+If the tunnel reports "Permission denied" because the port is taken by your local adb server, run
+`adb kill-server` and start the tunnel again. Samsung's Remote Test Lab (Galaxy phones, through its
+Remote Debug Bridge) and AWS Device Farm work the same way; some Galaxy models use Exynos chips
+rather than Snapdragon, and the script prints the chip it finds.
+
 **What this measures, and what it doesn't.** Server and client both run on the phone over
 loopback, so this is about how each kind of core handles the server's work (system calls, the TCP
 stack, the event loop), not about the radio. Cycles per request (CPU time × average clock ÷
@@ -291,6 +320,34 @@ requests per CPU-second instead. Clusters are labelled by core count and clock r
 and "little", since recent Snapdragon 8 Elite chips pair two prime cores with six performance cores
 and have no small efficiency cores. If the phone confines the `adb` shell to some cores (its
 cpuset), the script uses those and records which.
+
+## macOS and iOS
+
+Everything platform-specific lives in `src/net/platform.{hpp,cpp}`, which picks `epoll` on Linux
+and Android and `kqueue` on macOS and iOS at compile time. On Apple platforms the event loop uses
+edge-triggered `EV_CLEAR` filters, wakes other threads through a pipe instead of an `eventfd`,
+receives Ctrl-C as an `EVFILT_SIGNAL` event instead of through `signalfd`, sets `SO_NOSIGPIPE`
+where Linux passes `MSG_NOSIGNAL`, and reads memory and thread counts from Mach task info instead
+of `/proc`. So on a Mac it builds and runs natively:
+
+```bash
+brew install cmake
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/tests
+./build/tcp_server --http-port 9080
+```
+
+Then, in a second terminal, run `./build/load_client --conns 1000` and open http://127.0.0.1:9080
+to watch it live. CI runs the tests, a loopback load test, AddressSanitizer + UBSan and
+ThreadSanitizer on an Apple Silicon macOS runner, and also cross-compiles the tests for the iOS
+simulator and runs them inside a simulated iPhone.
+
+Differences on Apple platforms: there is no CPU affinity API, so `--cpus` reports that pinning is
+unsupported (Apple's scheduler places threads on performance or efficiency cores by quality of
+service instead); `--server-pid` sampling only covers the client's own process; and `linksim` and
+`netem_profiles.sh` are Linux-only. For testing, `-DZAP_FORCE_KQUEUE=ON` builds the kqueue backend
+on Linux against libkqueue (enough for the unit and integration tests; use a Mac for load tests).
 
 ## Network profiles (5G, Wi-Fi, Bluetooth)
 
@@ -393,7 +450,7 @@ servicing sockets. Throughput scales with pool size until it nears the 200-conne
 ## Layout
 ```
 src/net/        core library (netcore): event loop, server, thread pool, buffers, protocol,
-                histogram, HTTP endpoint, terminal theme, CPU helpers
+                histogram, HTTP endpoint, terminal theme, CPU helpers, OS layer (epoll / kqueue)
 src/apps/       tcp_server, load_client, baseline_server, linksim
 web/            dashboard.html (embedded into tcp_server at build time)
 tests/          unit + integration tests (no external framework)
@@ -403,5 +460,6 @@ results/        BENCHMARKS.md, results.json, session.json, LINKS.md, links.json
                 (ANDROID.md and android.json after a phone run)
 docs/           README images
 cmake/          aarch64-linux-gnu.cmake (cross-compile toolchain for Linux on ARM)
-.github/        CI: x86-64 and arm64 builds, sanitizers, Android NDK builds and an emulator run
+.github/        CI: Linux x86-64 and arm64, macOS, the iOS simulator, sanitizers, Android NDK builds
+                and an Android emulator run
 ```

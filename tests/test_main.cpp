@@ -14,12 +14,14 @@
 #include <cstdlib>
 #include <random>
 #include <string>
+#include <cerrno>
 #include <thread>
 #include <vector>
 
 #include "dashboard_html.hpp"
 #include "net/chunk_pool.hpp"
 #include "net/cpu.hpp"
+#include "net/platform.hpp"
 #include "net/histogram.hpp"
 #include "net/protocol.hpp"
 #include "net/server.hpp"
@@ -73,13 +75,19 @@ TEST(cpu_list_parse_and_format) {
 }
 
 TEST(cpu_pinning_and_process_accounting) {
-    // Pin a fresh thread (the mask is per thread) to one allowed CPU and read it back.
     const std::vector<int> allowed = net::current_affinity();
     CHECK(!allowed.empty());
+#if defined(__linux__)
+    // Pin a fresh thread (the mask is per thread) to one allowed CPU and read it back.
     std::vector<int> pinned;
     std::thread([&] { pinned = net::pin_to_cpus({allowed.back()}); }).join();
     CHECK(pinned == std::vector<int>({allowed.back()}));
     CHECK(net::current_affinity() == allowed);  // the main thread is untouched
+#else
+    // Apple platforms have no affinity API: pinning must fail cleanly, not pretend.
+    errno = 0;
+    CHECK(net::pin_to_cpus({allowed.front()}).empty() && errno == ENOTSUP);
+#endif
     CHECK(net::pin_to_cpus({}).empty());
 
     const auto before = net::process_cpu_seconds(static_cast<int>(::getpid()));
@@ -258,6 +266,7 @@ TEST(term_box_lines_align) {
 // ---------------------------------------------------------------- integration
 int connect_to(std::uint16_t port) {
     int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    net::set_nosigpipe(fd);
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_port = htons(port);
@@ -275,7 +284,7 @@ int connect_to(std::uint16_t port) {
 
 bool send_all(int fd, const char* p, std::size_t n) {
     while (n) {
-        ssize_t r = ::send(fd, p, n, MSG_NOSIGNAL);
+        ssize_t r = ::send(fd, p, n, net::kSendFlags);
         if (r <= 0) return false;
         p += r;
         n -= static_cast<std::size_t>(r);
@@ -509,6 +518,7 @@ TEST(integration_dashboard_and_stats_endpoint) {
 }  // namespace
 
 int main() {
+    net::raise_fd_limit();  // the integration tests open a few hundred sockets at once
     for (auto& t : registry()) {
         const int before = g_failures;
         std::fprintf(stderr, "[ RUN  ] %s\n", t.name);

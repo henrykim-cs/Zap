@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -51,7 +50,7 @@ void write_response(int fd, int status, std::string_view reason, std::string_vie
     ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
     std::size_t off = 0;
     while (off < out.size()) {
-        const ssize_t w = ::send(fd, out.data() + off, out.size() - off, MSG_NOSIGNAL);
+        const ssize_t w = ::send(fd, out.data() + off, out.size() - off, kSendFlags);
         if (w > 0) {
             off += static_cast<std::size_t>(w);
         } else if (w < 0 && errno == EINTR) {
@@ -77,11 +76,10 @@ AdminHttpServer::AdminHttpServer(std::string bind_addr, std::uint16_t port, std:
 AdminHttpServer::~AdminHttpServer() {
     stop();
     if (listen_fd_ >= 0) ::close(listen_fd_);
-    if (stop_fd_ >= 0) ::close(stop_fd_);
 }
 
 void AdminHttpServer::start() {
-    listen_fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    listen_fd_ = tcp_socket();
     if (listen_fd_ < 0) die("socket(http)");
     int one = 1;
     ::setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -95,15 +93,13 @@ void AdminHttpServer::start() {
     socklen_t len = sizeof addr;
     ::getsockname(listen_fd_, reinterpret_cast<sockaddr*>(&addr), &len);
     port_ = ntohs(addr.sin_port);
-    stop_fd_ = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (stop_fd_ < 0) die("eventfd(http)");
+    stop_ = std::make_unique<WakeFd>();
     thread_ = std::thread([this] { run(); });
 }
 
 void AdminHttpServer::stop() {
     if (!thread_.joinable()) return;
-    std::uint64_t one = 1;
-    [[maybe_unused]] auto r = ::write(stop_fd_, &one, sizeof one);
+    stop_->signal();
     thread_.join();
 }
 
@@ -111,7 +107,7 @@ void AdminHttpServer::run() {
     std::vector<pollfd> pfds;
     for (;;) {
         pfds.clear();
-        pfds.push_back({stop_fd_, POLLIN, 0});
+        pfds.push_back({stop_->fd(), POLLIN, 0});
         pfds.push_back({listen_fd_, POLLIN, 0});
         for (const Client& c : clients_) pfds.push_back({c.fd, POLLIN, 0});
         const std::size_t polled = clients_.size();
@@ -141,7 +137,7 @@ void AdminHttpServer::run() {
 
 void AdminHttpServer::accept_all() {
     for (;;) {
-        const int fd = ::accept4(listen_fd_, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        const int fd = accept_nonblocking(listen_fd_);
         if (fd < 0) {
             if (errno == EINTR) continue;
             return;  // EAGAIN, or a transient error: try again on the next poll

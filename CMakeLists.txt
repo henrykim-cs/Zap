@@ -42,10 +42,24 @@ add_library(netcore STATIC
   src/net/common.cpp
   src/net/cpu.cpp
   src/net/event_loop.cpp
+  src/net/platform.cpp
   src/net/server.cpp
   src/net/term.cpp)
 target_include_directories(netcore PUBLIC src ${GENERATED_DIR})
 target_link_libraries(netcore PUBLIC Threads::Threads)
+
+# Development aid: build the kqueue backend (normally macOS and iOS only) on Linux
+# against libkqueue. The unit and integration tests pass this way; for load tests
+# use a Mac, since older libkqueue releases cannot watch one socket for reading
+# and writing at the same time.
+option(ZAP_FORCE_KQUEUE "Use the kqueue backend on Linux through libkqueue" OFF)
+if(ZAP_FORCE_KQUEUE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_path(KQUEUE_INCLUDE_DIR sys/event.h PATH_SUFFIXES kqueue REQUIRED)
+  find_library(KQUEUE_LIBRARY kqueue REQUIRED)
+  target_compile_definitions(netcore PUBLIC ZAP_FORCE_KQUEUE)
+  target_include_directories(netcore SYSTEM PUBLIC ${KQUEUE_INCLUDE_DIR})
+  target_link_libraries(netcore PUBLIC ${KQUEUE_LIBRARY})
+endif()
 
 add_executable(tcp_server src/apps/server_main.cpp)
 target_link_libraries(tcp_server PRIVATE netcore)
@@ -56,8 +70,11 @@ target_link_libraries(load_client PRIVATE netcore)
 add_executable(baseline_server src/apps/baseline_server.cpp)
 target_link_libraries(baseline_server PRIVATE netcore)
 
-add_executable(linksim src/apps/linksim.cpp)
-target_link_libraries(linksim PRIVATE netcore)
+# linksim uses timerfd and epoll directly: it is a Linux and Android test tool.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android")
+  add_executable(linksim src/apps/linksim.cpp)
+  target_link_libraries(linksim PRIVATE netcore)
+endif()
 
 enable_testing()
 add_executable(tests tests/test_main.cpp)

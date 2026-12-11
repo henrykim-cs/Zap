@@ -5,6 +5,11 @@
 // thread, and threads it starts afterwards inherit the mask. Calling pin_to_cpus() at
 // the top of main(), before any other thread exists, therefore pins the whole program.
 // Android's libc has no pthread_setaffinity_np, which is why this uses sched_setaffinity.
+//
+// Apple platforms have no CPU affinity at all (the scheduler places threads by quality
+// of service instead): there pin_to_cpus() fails with ENOTSUP, current_affinity() lists
+// every CPU, the process readers work for the calling process only, and cpu_freq_mhz()
+// returns nothing.
 
 #include <cstdint>
 #include <optional>

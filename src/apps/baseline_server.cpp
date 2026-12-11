@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "net/common.hpp"
+#include "net/platform.hpp"
 #include "net/protocol.hpp"
 
 namespace {
@@ -44,7 +45,7 @@ bool read_full(int fd, char* p, std::size_t n) {
 
 bool write_full(int fd, const char* p, std::size_t n) {
     while (n > 0) {
-        const ssize_t r = ::send(fd, p, n, MSG_NOSIGNAL);
+        const ssize_t r = ::send(fd, p, n, net::kSendFlags);
         if (r > 0) {
             p += r;
             n -= static_cast<std::size_t>(r);
@@ -83,7 +84,8 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[i], "--stack-kb") == 0) stack_kb = static_cast<std::size_t>(std::atol(argv[i + 1]));
     }
     ::signal(SIGPIPE, SIG_IGN);
-    const int lfd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    net::raise_fd_limit();  // one descriptor per connection
+    const int lfd = net::tcp_socket(/*nonblocking=*/false);
     int one = 1;
     ::setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     sockaddr_in addr{};
@@ -100,7 +102,7 @@ int main(int argc, char** argv) {
     pthread_attr_setstacksize(&attr, stack_kb * 1024);
 
     for (;;) {
-        const int fd = ::accept4(lfd, nullptr, nullptr, SOCK_CLOEXEC);
+        const int fd = net::accept_blocking(lfd);
         if (fd < 0) {
             if (errno == EINTR || errno == ECONNABORTED) continue;
             std::perror("accept");

@@ -1,9 +1,10 @@
 // load_client: closed-loop load generator with per-request latency.
 //
-// Opens C connections spread over T threads (each thread runs its own epoll
-// loop), keeps `pipeline` requests in flight per connection, and records the
-// round-trip time of every response into a per-thread histogram. Histograms
-// are merged at the end, so the hot path shares nothing between threads.
+// Opens C connections spread over T threads, each running its own event loop (epoll
+// on Linux, kqueue on macOS and iOS). It keeps `pipeline` requests in flight per
+// connection and records the round-trip time of every response into a per-thread
+// histogram. Histograms are merged at the end, so the hot path shares nothing
+// between threads.
 //
 // Each request payload starts with [u64 send_ts_ns][u64 seq]; the server
 // echoes it back, so latency is computed from the response alone.
@@ -21,12 +22,12 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <sys/epoll.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cinttypes>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -45,6 +46,7 @@
 #include "net/common.hpp"
 #include "net/cpu.hpp"
 #include "net/histogram.hpp"
+#include "net/platform.hpp"
 #include "net/protocol.hpp"
 #include "net/term.hpp"
 
@@ -98,7 +100,7 @@ struct alignas(kCacheLine) WorkerResult {
 class Worker {
 public:
     Worker(const Options& o, unsigned nconns, const sockaddr_in& addr, std::latch& ready, WorkerResult& res)
-        : o_(o), nconns_(nconns), addr_(addr), ready_(ready), res_(res), pool_(16 * 1024) {
+        : o_(o), nconns_(nconns), addr_(addr), ready_(ready), res_(res), pool_(16 * 1024), poller_(512) {
         if (o.rate > 0) {
             const double per_thread = o.rate / o.threads;
             rate_per_ns_ = per_thread / 1e9;
@@ -107,8 +109,6 @@ public:
     }
 
     void run() {
-        epfd_ = ::epoll_create1(EPOLL_CLOEXEC);
-        if (epfd_ < 0) die("epoll_create1");
         conns_.reserve(nconns_);
         for (unsigned i = 0; i < nconns_; ++i) open_conn();
 
@@ -126,33 +126,32 @@ public:
         for (auto& c : conns_)
             if (c->connected && !c->dead) fill(*c);
 
-        epoll_event evs[512];
         for (;;) {
             const std::uint64_t now = now_ns();
             if (now >= end) break;
-            const int n = ::epoll_wait(epfd_, evs, 512, wait_ms());
+            const int n = poller_.wait(wait_ms());
             for (int i = 0; i < n; ++i) {
-                Conn& c = *static_cast<Conn*>(evs[i].data.ptr);
+                Conn& c = *static_cast<Conn*>(poller_.tag(i));
                 if (c.dead) continue;
-                if (evs[i].events & (EPOLLERR | EPOLLHUP)) {
+                const std::uint32_t e = poller_.events(i);
+                if (e & (ev::kError | ev::kHangup)) {
                     kill(c);
                     continue;
                 }
-                if (evs[i].events & EPOLLIN) on_read(c);
-                if (!c.dead && (evs[i].events & EPOLLOUT)) flush(c);
+                if (e & ev::kRead) on_read(c);
+                if (!c.dead && (e & ev::kWrite)) flush(c);
             }
             if (rate_per_ns_ > 0) release_waiting();
         }
         res_.measured_s = static_cast<double>(end - measure_from_) / 1e9;
         for (auto& c : conns_)
             if (c->fd >= 0) ::close(c->fd);
-        ::close(epfd_);
     }
 
 private:
     void open_conn() {
         auto c = std::make_unique<Conn>(&pool_);
-        c->fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        c->fd = tcp_socket();
         if (c->fd < 0) {
             ++res_.connect_failed;
             c->dead = true;
@@ -170,12 +169,9 @@ private:
             conns_.push_back(std::move(c));
             return;
         }
-        epoll_event ev{};
-        // Registered once, never modified: with edge triggering an always-on
-        // EPOLLOUT costs nothing until the socket goes from full to writable.
-        ev.events = EPOLLIN | EPOLLOUT | EPOLLET;
-        ev.data.ptr = c.get();
-        ::epoll_ctl(epfd_, EPOLL_CTL_ADD, c->fd, &ev);
+        // Registered once, never modified: with edge triggering an always-on write
+        // interest costs nothing until the socket goes from full to writable.
+        poller_.add(c->fd, ev::kRead | ev::kWrite | ev::kEdge, c.get());
         if (r == 0) {
             c->connected = true;
             ++res_.connected;
@@ -190,19 +186,19 @@ private:
             for (auto& c : conns_) p += (!c->connected && !c->dead);
             return p;
         };
-        epoll_event evs[512];
         while (pending() > 0 && now_ns() < deadline) {
-            const int n = ::epoll_wait(epfd_, evs, 512, 50);
+            const int n = poller_.wait(50);
             for (int i = 0; i < n; ++i) {
-                Conn& c = *static_cast<Conn*>(evs[i].data.ptr);
+                Conn& c = *static_cast<Conn*>(poller_.tag(i));
                 if (c.connected || c.dead) continue;
+                const std::uint32_t e = poller_.events(i);
                 int err = 0;
                 socklen_t len = sizeof err;
                 ::getsockopt(c.fd, SOL_SOCKET, SO_ERROR, &err, &len);
-                if (err != 0 || (evs[i].events & (EPOLLERR | EPOLLHUP))) {
+                if (err != 0 || (e & (ev::kError | ev::kHangup))) {
                     ++res_.connect_failed;
                     kill(c, /*count_error=*/false);
-                } else if (evs[i].events & EPOLLOUT) {
+                } else if (e & ev::kWrite) {
                     c.connected = true;
                     ++res_.connected;
                 }
@@ -241,7 +237,7 @@ private:
         }
     }
 
-    // How long epoll may sleep: until the next token is due when connections are waiting.
+    // How long the poller may sleep: until the next token is due when connections are waiting.
     int wait_ms() const {
         if (rate_per_ns_ <= 0 || waiting_.empty()) return 20;
         const double ns = std::max(0.0, 1.0 - tokens_) / rate_per_ns_;
@@ -272,7 +268,7 @@ private:
 
     void flush(Conn& c) {
         while (c.out.readable() > 0) {
-            const ssize_t n = ::send(c.fd, c.out.peek(), c.out.readable(), MSG_NOSIGNAL);
+            const ssize_t n = ::send(c.fd, c.out.peek(), c.out.readable(), kSendFlags);
             if (n > 0) {
                 c.out.consume(static_cast<std::size_t>(n));
                 continue;
@@ -333,7 +329,7 @@ private:
         if (c.dead) return;
         if (count_error) ++res_.errors;
         c.dead = true;
-        ::epoll_ctl(epfd_, EPOLL_CTL_DEL, c.fd, nullptr);
+        poller_.remove(c.fd);
         ::close(c.fd);
         c.fd = -1;
     }
@@ -344,7 +340,7 @@ private:
     std::latch& ready_;
     WorkerResult& res_;
     ChunkPool pool_;
-    int epfd_ = -1;
+    Poller poller_;
     std::uint64_t measure_from_ = 0;
     std::vector<std::unique_ptr<Conn>> conns_;
     double rate_per_ns_ = 0;  // 0 = no rate limit
@@ -504,6 +500,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    raise_fd_limit();  // one descriptor per connection
     o.size = std::max(o.size, 16u);
     o.threads = std::max(1u, std::min(o.threads, o.conns));
     o.pipeline = std::max(1u, o.pipeline);
@@ -569,7 +566,7 @@ int main(int argc, char** argv) {
         std::snprintf(
             buf, sizeof buf,
             "{\"label\":\"%s\",\"conns\":%u,\"threads\":%u,\"size\":%u,\"pipeline\":%u,\"rate\":%.1f,"
-            "\"cpus\":\"%s\",\"connected\":%lu,\"connect_failed\":%lu,\"errors\":%lu,\"bad\":%lu,\"requests\":%lu,"
+            "\"cpus\":\"%s\",\"connected\":%" PRIu64 ",\"connect_failed\":%" PRIu64 ",\"errors\":%" PRIu64 ",\"bad\":%" PRIu64 ",\"requests\":%" PRIu64 ","
             "\"seconds\":%.3f,\"rps\":%.1f,\"mb_per_s\":%.2f,\"lat_us\":{\"min\":%.1f,\"mean\":%.1f,\"p50\":%.1f,"
             "\"p90\":%.1f,\"p99\":%.1f,\"p999\":%.1f,\"max\":%.1f}",
             o.label.c_str(), o.conns, o.threads, o.size, o.pipeline, o.rate, client_cpus.c_str(), total.connected,
@@ -585,10 +582,10 @@ int main(int argc, char** argv) {
             const double per_cpu_s = sample.server_cpu_s > 0 ? total.completed / sample.server_cpu_s : 0;
             std::snprintf(buf, sizeof buf,
                           ",\"server\":{\"pid\":%d,\"cpu_s\":%.3f,\"cpu_util\":%.4f,\"req_per_cpu_s\":%.1f,"
-                          "\"peak_rss_kb\":%lu,\"threads\":%lu}",
+                          "\"peak_rss_kb\":%" PRIu64 ",\"threads\":%" PRIu64 "}",
                           o.server_pid, sample.server_cpu_s, sample.server_cpu_s / sample.window_s, per_cpu_s,
-                          static_cast<unsigned long>(sample.server_peak_rss_kb),
-                          static_cast<unsigned long>(sample.server_threads));
+                          static_cast<std::uint64_t>(sample.server_peak_rss_kb),
+                          static_cast<std::uint64_t>(sample.server_threads));
             j += buf;
         }
         if (!sample.mhz.empty()) {
@@ -606,9 +603,9 @@ int main(int argc, char** argv) {
     } else if (mode.pretty) {
         print_pretty(o, total, sample, secs, rps, mbps, mode.color);
     } else {
-        std::printf("connections : %lu established, %lu failed, %lu errors, %lu bad responses\n", total.connected,
+        std::printf("connections : %" PRIu64 " established, %" PRIu64 " failed, %" PRIu64 " errors, %" PRIu64 " bad responses\n", total.connected,
                     total.connect_failed, total.errors, total.bad_responses);
-        std::printf("requests    : %lu in %.2fs  (%u B payload, pipeline %u)\n", total.completed, secs, o.size,
+        std::printf("requests    : %" PRIu64 " in %.2fs  (%u B payload, pipeline %u)\n", total.completed, secs, o.size,
                     o.pipeline);
         std::printf("throughput  : %.0f req/s, %.2f MB/s (one direction)\n", rps, mbps);
         std::printf("latency (us): min %.1f  mean %.1f  p50 %.1f  p90 %.1f  p99 %.1f  p99.9 %.1f  max %.1f\n",

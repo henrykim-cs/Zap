@@ -67,8 +67,8 @@ SOC_NAMES = {
 
 
 class Adb:
-    def __init__(self, exe, serial):
-        self.base = [exe] + (["-s", serial] if serial else [])
+    def __init__(self, exe, serial, port=None):
+        self.base = [exe] + (["-P", str(port)] if port else []) + (["-s", serial] if serial else [])
 
     def run(self, *args, timeout=120, check=True):
         r = subprocess.run(self.base + [str(a) for a in args], capture_output=True, text=True, timeout=timeout)
@@ -89,8 +89,9 @@ def fail(msg):
     sys.exit(1)
 
 
-def pick_device(exe, serial):
-    out = subprocess.run([exe, "devices"], capture_output=True, text=True, timeout=30).stdout
+def pick_device(exe, serial, port=None):
+    cmd = [exe] + (["-P", str(port)] if port else []) + ["devices"]
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout
     rows = [line.split("\t") for line in out.splitlines()[1:] if "\t" in line]
     ready = [s for s, state in rows if state.strip() == "device"]
     if serial:
@@ -101,7 +102,8 @@ def pick_device(exe, serial):
         hint = ""
         if any(state.strip() == "unauthorized" for _, state in rows):
             hint = " One device is unauthorized: unlock it and accept the USB debugging prompt."
-        fail("no Android device found. Connect the phone with USB debugging enabled." + hint)
+        fail("no Android device found. Connect a phone with USB debugging enabled, or start a remote "
+             "session (see the README: Qualcomm Device Cloud), then check with: adb devices" + hint)
     if len(ready) > 1:
         fail(f"several devices are connected ({', '.join(ready)}); choose one with --serial")
     return ready[0]
@@ -190,22 +192,20 @@ def topology(adb):
             n, online, cap, maxf, related = parts
             cpus[int(n)] = {
                 "online": online.strip() != "0",
-                "capacity": int(cap) if cap.strip().isdigit() else None,
-                "max_mhz": int(maxf) / 1000 if maxf.strip().isdigit() else None,
+                "capacity": int(cap) if cap.strip().isdigit() and int(cap) > 0 else None,
+                "max_mhz": int(maxf) / 1000 if maxf.strip().isdigit() and int(maxf) > 0 else None,
                 "related": tuple(sorted(int(x) for x in related.split())) if related.strip() else None,
             }
     usable = {n: c for n, c in cpus.items() if c["online"] and (allowed is None or n in allowed)}
     if not usable:
         fail("could not read the CPU topology from /sys/devices/system/cpu")
 
+    # A cluster here is a set of cores with the same top clock and capacity. Separate
+    # frequency domains (cpufreq policies) of identical cores are merged, and cores that
+    # report no speed at all (emulators, some VMs) form a single group.
     groups = {}
     for n, c in usable.items():
-        if c["related"]:
-            key = ("policy", c["related"])
-        elif c["max_mhz"] or c["capacity"]:
-            key = ("speed", c["max_mhz"], c["capacity"])
-        else:
-            key = ("all",)
+        key = ("speed", c["max_mhz"], c["capacity"]) if (c["max_mhz"] or c["capacity"]) else ("all",)
         groups.setdefault(key, []).append(n)
 
     clusters = []
@@ -218,8 +218,10 @@ def topology(adb):
     clusters.sort(key=lambda c: (c["capacity"] or 0, c["max_mhz"] or 0, c["cpus"][0]))
     for i, c in enumerate(clusters):
         c["id"] = i
-        clock = f" × {c['max_mhz'] / 1000:.2f} GHz" if c["max_mhz"] else " cores"
-        c["label"] = f"{len(c['cpus'])}{clock}"
+        if c["max_mhz"]:
+            c["label"] = f"{len(c['cpus'])} × {c['max_mhz'] / 1000:.2f} GHz"
+        else:
+            c["label"] = plural(len(c["cpus"]), "core")
         c["server_cpu"] = c["cpus"][-1]  # avoid CPU 0, which takes many interrupts on Android
     return clusters, usable, (fmt_cpus(allowed) if allowed else ""), cpuset
 
@@ -357,6 +359,8 @@ def main():
                                                   "build-android-x86_64 for an x86_64 emulator)")
     ap.add_argument("--serial", help="device serial when several are connected (see adb devices)")
     ap.add_argument("--adb", default=shutil.which("adb") or "adb")
+    ap.add_argument("--adb-port", type=int, help="adb server port, for a tunnel to a remote device "
+                                                  "(the port in Qualcomm Device Cloud's Connect dialog)")
     ap.add_argument("--quick", action="store_true", help="short smoke run (about a minute)")
     ap.add_argument("--duration", type=float)
     ap.add_argument("--warmup", type=float)
@@ -378,7 +382,7 @@ def main():
 
     if not shutil.which(s.adb) and not Path(s.adb).is_file():
         fail("adb not found. Install the Android platform tools (macOS: brew install --cask android-platform-tools)")
-    adb = Adb(s.adb, pick_device(s.adb, s.serial))
+    adb = Adb(s.adb, pick_device(s.adb, s.serial, s.adb_port), s.adb_port)
     dev = device_info(adb)
     if dev["abi"] not in ELF_MACHINE:
         fail(f"unsupported ABI {dev['abi']!r}; Zap is built for arm64-v8a phones and x86_64 emulators")

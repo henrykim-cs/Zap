@@ -1,4 +1,4 @@
-// tcp_server: multithreaded epoll echo server.
+// tcp_server: multithreaded echo server (epoll on Linux and Android, kqueue on macOS and iOS).
 //
 //   ./tcp_server --port 9000 --io-threads 4 --http-port 9080  # dashboard at http://127.0.0.1:9080
 //   ./tcp_server --io-threads 2 --workers 4 --work-us 50      # offload CPU work to a pool
@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "net/cpu.hpp"
+#include "net/platform.hpp"
 #include "net/server.hpp"
 
 namespace {
@@ -18,7 +19,7 @@ void usage(const char* argv0) {
                  "usage: %s [options]\n"
                  "  --bind ADDR         bind address (default 0.0.0.0)\n"
                  "  --port N            port (default 9000, 0 = ephemeral)\n"
-                 "  --io-threads N      epoll event loops (default: #cores)\n"
+                 "  --io-threads N      event loops (default: one per allowed CPU)\n"
                  "  --workers N         worker pool threads; 0 = handle inline (default 0)\n"
                  "  --work-us N         simulated CPU work per request in microseconds (default 0)\n"
                  "  --block-us N        simulated blocking call per request, e.g. a DB query (default 0)\n"
@@ -35,6 +36,7 @@ void usage(const char* argv0) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    net::raise_fd_limit();  // one descriptor per connection
     net::ServerConfig cfg;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];

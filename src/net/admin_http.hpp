@@ -5,18 +5,21 @@
 //   GET /api/stats   JSON snapshot of server counters
 //   GET /healthz     "ok"
 //
-// It runs on its own thread with poll(), entirely off the epoll hot path, and
+// It runs on its own thread with poll(), entirely off the event-loop hot path, and
 // serves a fixed set of routes (no filesystem access). GET/HEAD only, one
 // request per connection, 8 KiB header cap, 3 s idle timeout. Clients are
 // multiplexed so an idle browser pre-connect can't hold up other requests.
 // Binds to 127.0.0.1 by default: metrics are for the operator, not the world.
 
 #include <cstdint>
+#include <memory>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include "net/platform.hpp"
 
 namespace net {
 
@@ -50,7 +53,7 @@ private:
     std::string_view html_;
     JsonFn stats_json_;
     int listen_fd_ = -1;
-    int stop_fd_ = -1;
+    std::unique_ptr<WakeFd> stop_;
     std::thread thread_;
     std::vector<Client> clients_;  // admin thread only
 };

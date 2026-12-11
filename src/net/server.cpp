@@ -5,12 +5,10 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <signal.h>
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
-#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <cinttypes>
 #include <cstdio>
 #include <stdexcept>
 #include <thread>
@@ -46,7 +44,7 @@ TcpServer::TcpServer(ServerConfig cfg) : cfg_(std::move(cfg)) {
 
 TcpServer::~TcpServer() {
     shutdown_threads();
-    for (int fd : {listen_fd_, epfd_, stopfd_, sigfd_, reserve_fd_})
+    for (int fd : {listen_fd_, reserve_fd_})
         if (fd >= 0) ::close(fd);
 }
 
@@ -55,7 +53,7 @@ void TcpServer::start() {
     started_ = true;
     start_ns_ = now_ns();
 
-    listen_fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    listen_fd_ = tcp_socket();
     if (listen_fd_ < 0) die("socket");
     int one = 1;
     ::setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -73,29 +71,17 @@ void TcpServer::start() {
 
     reserve_fd_ = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
 
-    epfd_ = ::epoll_create1(EPOLL_CLOEXEC);
-    stopfd_ = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (epfd_ < 0 || stopfd_ < 0) die("epoll/eventfd");
-    epoll_event ev{};
-    ev.events = EPOLLIN;
-    ev.data.ptr = tag(kListen);
-    ::epoll_ctl(epfd_, EPOLL_CTL_ADD, listen_fd_, &ev);
-    ev.data.ptr = tag(kStop);
-    ::epoll_ctl(epfd_, EPOLL_CTL_ADD, stopfd_, &ev);
+    poller_ = std::make_unique<Poller>(8);
+    stop_ = std::make_unique<WakeFd>();
+    if (!poller_->add(listen_fd_, ev::kRead, tag(kListen)) || !poller_->add(stop_->fd(), ev::kRead, tag(kStop)))
+        die("poller add(acceptor)");
 
     if (cfg_.handle_signals) {
-        // Block SIGINT/SIGTERM in *this* thread before spawning any others so
-        // every thread inherits the mask; the acceptor reads them via signalfd
-        // instead of running code in an async signal handler.
-        sigset_t mask;
-        sigemptyset(&mask);
-        sigaddset(&mask, SIGINT);
-        sigaddset(&mask, SIGTERM);
-        pthread_sigmask(SIG_BLOCK, &mask, nullptr);
-        sigfd_ = ::signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
-        if (sigfd_ < 0) die("signalfd");
-        ev.data.ptr = tag(kSignal);
-        ::epoll_ctl(epfd_, EPOLL_CTL_ADD, sigfd_, &ev);
+        // SIGINT/SIGTERM become ordinary events for the acceptor (signalfd with the
+        // signals blocked on Linux, EVFILT_SIGNAL on kqueue) instead of code running in
+        // an async signal handler. Done here, before any other thread exists, so on
+        // Linux every thread inherits the blocked mask.
+        if (!poller_->watch_signals({SIGINT, SIGTERM}, tag(kSignal))) die("watch signals");
     }
     ::signal(SIGPIPE, SIG_IGN);
 
@@ -112,13 +98,12 @@ void TcpServer::start() {
 }
 
 void TcpServer::stop() {
-    std::uint64_t one = 1;
-    if (stopfd_ >= 0) [[maybe_unused]] auto r = ::write(stopfd_, &one, sizeof one);
+    if (stop_) stop_->signal();
 }
 
 void TcpServer::accept_all() {
     for (;;) {
-        const int fd = ::accept4(listen_fd_, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        const int fd = accept_nonblocking(listen_fd_);
         if (fd >= 0) {
             int one = 1;
             // Small request/response messages: disable Nagle so replies aren't held back.
@@ -141,7 +126,7 @@ void TcpServer::accept_all() {
             return;
         }
         if (errno == ECONNABORTED || errno == EPROTO) continue;
-        std::perror("accept4");
+        std::perror("accept");
         return;
     }
 }
@@ -152,25 +137,22 @@ void TcpServer::run() {
     ServerSnapshot prev = snapshot();
     std::uint64_t prev_t = now_ns();
     bool running = true;
-    epoll_event events[8];
 
     while (running) {
-        const int n = ::epoll_wait(epfd_, events, 8, timeout_ms);
-        if (n < 0 && errno != EINTR) die("epoll_wait(acceptor)");
+        const int n = poller_->wait(timeout_ms);
+        if (n < 0 && errno != EINTR) die("poller wait(acceptor)");
         for (int i = 0; i < n; ++i) {
-            const auto t = static_cast<Tag>(reinterpret_cast<std::uintptr_t>(events[i].data.ptr));
+            const auto t = static_cast<Tag>(reinterpret_cast<std::uintptr_t>(poller_->tag(i)));
             if (t == kListen) {
                 accept_all();
             } else if (t == kStop) {
                 running = false;
             } else if (t == kSignal) {
-                signalfd_siginfo si{};
-                [[maybe_unused]] auto r = ::read(sigfd_, &si, sizeof si);
                 const term::Mode m = term::detect(stderr);
                 const term::Painter p(m.color);
                 std::fprintf(stderr, "\n%s%s%s\n", p.label("●").c_str(),
                              p.muted(" signal ").c_str(),
-                             (p.num(std::to_string(si.ssi_signo)) + p.muted(" received, shutting down")).c_str());
+                             (p.num(std::to_string(poller_->last_signal())) + p.muted(" received, shutting down")).c_str());
                 running = false;
             }
         }
@@ -241,9 +223,9 @@ std::string TcpServer::stats_json() const {
                   cfg_.block_us, cfg_.max_frame, cfg_.high_water, cfg_.chunk_size, cfg_.worker_queue);
     j += buf;
     std::snprintf(buf, sizeof buf,
-                  "\"totals\":{\"accepted\":%lu,\"closed\":%lu,\"active\":%lu,\"messages\":%lu,\"bytes_in\":%lu,"
-                  "\"bytes_out\":%lu,\"protocol_errors\":%lu,\"pool_rejections\":%lu,\"read_pauses\":%lu,"
-                  "\"accept_errors\":%lu,\"chunks_in_use\":%lu,\"chunk_bytes_reserved\":%lu,"
+                  "\"totals\":{\"accepted\":%" PRIu64 ",\"closed\":%" PRIu64 ",\"active\":%" PRIu64 ",\"messages\":%" PRIu64 ",\"bytes_in\":%" PRIu64 ","
+                  "\"bytes_out\":%" PRIu64 ",\"protocol_errors\":%" PRIu64 ",\"pool_rejections\":%" PRIu64 ",\"read_pauses\":%" PRIu64 ","
+                  "\"accept_errors\":%" PRIu64 ",\"chunks_in_use\":%" PRIu64 ",\"chunk_bytes_reserved\":%" PRIu64 ","
                   "\"worker_queue_depth\":%zu,\"rss_bytes\":%zu,\"peak_rss_bytes\":%zu,\"threads\":%zu},",
                   s.accepted, s.closed, s.active, s.messages, s.bytes_in, s.bytes_out, s.protocol_errors,
                   s.pool_rejections, s.read_pauses, s.accept_errors, s.chunks_in_use, s.chunk_bytes_reserved,
@@ -254,7 +236,7 @@ std::string TcpServer::stats_json() const {
     for (std::size_t i = 0; i < loops_.size(); ++i) {
         const LoopStats& ls = loops_[i]->stats();
         std::snprintf(buf, sizeof buf,
-                      "%s{\"active\":%lu,\"messages\":%lu,\"bytes_in\":%lu,\"bytes_out\":%lu,\"chunks_in_use\":%lu}",
+                      "%s{\"active\":%" PRIu64 ",\"messages\":%" PRIu64 ",\"bytes_in\":%" PRIu64 ",\"bytes_out\":%" PRIu64 ",\"chunks_in_use\":%" PRIu64 "}",
                       i ? "," : "", ls.active.load(r), ls.messages.load(r), ls.bytes_in.load(r),
                       ls.bytes_out.load(r), ls.chunks_in_use.load(r));
         j += buf;
@@ -296,7 +278,7 @@ void TcpServer::print_stats(const ServerSnapshot& c, const ServerSnapshot& prev,
     const double out = static_cast<double>(c.bytes_out - prev.bytes_out) / dt;
     if (!m.pretty) {
         std::fprintf(stderr,
-                     "[stats] conns=%lu msgs/s=%.0f in=%.1fMB/s out=%.1fMB/s chunks=%lu (reserved %.1fMB) "
+                     "[stats] conns=%" PRIu64 " msgs/s=%.0f in=%.1fMB/s out=%.1fMB/s chunks=%" PRIu64 " (reserved %.1fMB) "
                      "queue=%zu rss=%.1fMB\n",
                      c.active, msgs, in / 1e6, out / 1e6, c.chunks_in_use, c.chunk_bytes_reserved / 1e6,
                      c.worker_queue_depth, c.rss_bytes / 1e6);
@@ -318,8 +300,8 @@ void TcpServer::print_final(const ServerSnapshot& s) const {
     const term::Mode m = term::detect(stderr);
     if (!m.pretty) {
         std::fprintf(stderr,
-                     "final: accepted=%lu messages=%lu in=%.1fMB out=%.1fMB proto_err=%lu pool_reject=%lu "
-                     "read_pauses=%lu accept_err=%lu peak_rss=%.1fMB\n",
+                     "final: accepted=%" PRIu64 " messages=%" PRIu64 " in=%.1fMB out=%.1fMB proto_err=%" PRIu64 " pool_reject=%" PRIu64 " "
+                     "read_pauses=%" PRIu64 " accept_err=%" PRIu64 " peak_rss=%.1fMB\n",
                      s.accepted, s.messages, s.bytes_in / 1e6, s.bytes_out / 1e6, s.protocol_errors,
                      s.pool_rejections, s.read_pauses, s.accept_errors, s.peak_rss_bytes / 1e6);
         return;

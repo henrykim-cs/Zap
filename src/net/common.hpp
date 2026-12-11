@@ -27,9 +27,9 @@ inline std::uint64_t now_ns() noexcept {
     std::exit(1);
 }
 
-// Resident set size in bytes, read from /proc. Returns 0 if unavailable.
+// Resident set size in bytes (/proc on Linux, Mach task info on Apple). 0 if unavailable.
 std::size_t current_rss_bytes();
-// Peak resident set size (VmHWM) in bytes.
+// Peak resident set size in bytes (VmHWM on Linux).
 std::size_t peak_rss_bytes();
 // Number of threads in this process.
 std::size_t thread_count();
