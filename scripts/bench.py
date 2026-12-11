@@ -83,13 +83,28 @@ def run(build, server_cmd, port, client_args, label):
     return res
 
 
+def cpu_model():
+    """Best-effort CPU name; /proc/cpuinfo has no model name on many ARM kernels."""
+    try:
+        for line in open("/proc/cpuinfo"):
+            if line.lower().startswith(("model name", "hardware")):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or "unknown"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=str(ROOT / "build"))
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--inject-only", action="store_true")
+    ap.add_argument("--out", default=str(ROOT / "results"),
+                    help="directory for results.json and BENCHMARKS.md; "
+                         "the dashboard is only updated for the default directory")
     args = ap.parse_args()
-    out = ROOT / "results"
+    out = Path(args.out)
+    default_out = out.resolve() == (ROOT / "results").resolve()
     if args.inject_only:
         R = json.loads((out / "results.json").read_text())
         write_markdown(R, out / "BENCHMARKS.md")
@@ -99,11 +114,12 @@ def main():
     build = Path(args.build)
     raise_fd_limit()
     dur = ["--duration", "3" if args.quick else "6", "--warmup", "1"]
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     port_epoll, port_base = 9100, 9101
     epoll1 = [str(build / "tcp_server"), "--port", str(port_epoll), "--io-threads", "1"]
     baseline = [str(build / "baseline_server"), "--port", str(port_base)]
-    R = {"machine": {"cpus": os.cpu_count(), "kernel": platform.release(),
+    R = {"machine": {"arch": platform.machine(), "cpu_model": cpu_model(),
+                     "cpus": os.cpu_count(), "kernel": platform.release(),
                      "date": datetime.date.today().isoformat(),
                      "note": "Client and server run on the same machine over loopback"}}
 
@@ -143,14 +159,17 @@ def main():
 
     (out / "results.json").write_text(json.dumps(R, indent=2))
     write_markdown(R, out / "BENCHMARKS.md")
-    dashboard_data.inject("bench-data", R)
+    if default_out:
+        dashboard_data.inject("bench-data", R)
     print(f"wrote {out}/  -- open web/dashboard.html (Benchmarks tab) to explore")
     return 0
 
 
 def write_markdown(R, path):
     L = [f"# Benchmark results\n",
-         f"Machine: {R['machine']['cpus']} vCPUs, Linux {R['machine']['kernel']}. "
+         f"Machine: {R['machine'].get('arch', 'unknown arch')}, "
+         f"{R['machine'].get('cpu_model', 'unknown CPU')}, "
+         f"{R['machine']['cpus']} vCPUs, Linux {R['machine']['kernel']}. "
          f"{R['machine']['note']}, so they compete for the same cores. "
          "Closed loop: each connection sends its next request when the previous reply arrives.\n",
          "## A. Connection scaling: epoll reactor vs thread-per-connection\n",

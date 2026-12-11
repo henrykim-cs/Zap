@@ -1,5 +1,7 @@
 {
   "machine": {
+    "arch": "x86_64",
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
     "cpus": 2,
     "kernel": "6.18.44-fc-v1422",
     "date": "2026-12-09",

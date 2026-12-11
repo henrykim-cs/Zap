@@ -17,6 +17,7 @@
 
 #include "dashboard_html.hpp"  // generated from web/dashboard.html by CMake
 #include "net/common.hpp"
+#include "net/cpu.hpp"
 #include "net/term.hpp"
 
 namespace net {
@@ -32,7 +33,12 @@ std::string kv(const term::Painter& p, std::string_view key, const std::string& 
 }  // namespace
 
 TcpServer::TcpServer(ServerConfig cfg) : cfg_(std::move(cfg)) {
-    if (cfg_.io_threads == 0) cfg_.io_threads = std::max(1u, std::thread::hardware_concurrency());
+    if (cfg_.io_threads == 0) {
+        // One loop per CPU this process may run on, which respects --cpus and cpusets
+        // (hardware_concurrency counts every online CPU, pinned or not).
+        const std::size_t allowed = current_affinity().size();
+        cfg_.io_threads = allowed > 0 ? static_cast<unsigned>(allowed) : std::max(1u, std::thread::hardware_concurrency());
+    }
     // A partially received frame must fit under the backpressure threshold,
     // otherwise pausing reads would deadlock the connection.
     if (cfg_.high_water < 2ull * cfg_.max_frame + 8) cfg_.high_water = 2ull * cfg_.max_frame + 8;
@@ -261,9 +267,9 @@ void TcpServer::print_banner() const {
     const term::Mode m = term::detect(stderr);
     const std::string host = cfg_.http_bind == "0.0.0.0" ? "localhost" : cfg_.http_bind;
     if (!m.pretty) {
-        std::fprintf(stderr, "listening on %s:%u  io_threads=%u workers=%u work_us=%u block_us=%u\n",
+        std::fprintf(stderr, "listening on %s:%u  io_threads=%u workers=%u work_us=%u block_us=%u cpus=%s\n",
                      cfg_.bind_addr.c_str(), bound_port_, cfg_.io_threads, cfg_.worker_threads, cfg_.work_us,
-                     cfg_.block_us);
+                     cfg_.block_us, format_cpu_list(current_affinity()).c_str());
         if (admin_) std::fprintf(stderr, "dashboard on http://%s:%u/\n", host.c_str(), admin_->port());
         return;
     }
@@ -272,7 +278,8 @@ void TcpServer::print_banner() const {
     std::vector<std::string> lines;
     lines.push_back(kv(p, "listening", p.accent(cfg_.bind_addr + ":" + std::to_string(bound_port_))));
     lines.push_back(kv(p, "threads", p.num(std::to_string(cfg_.io_threads)) + p.muted(" event loops") + dot +
-                                         p.num(std::to_string(cfg_.worker_threads)) + p.muted(" workers")));
+                                         p.num(std::to_string(cfg_.worker_threads)) + p.muted(" workers") + dot +
+                                         p.muted("cpus ") + p.num(format_cpu_list(current_affinity()))));
     if (cfg_.work_us || cfg_.block_us)
         lines.push_back(kv(p, "simulated", p.num(std::to_string(cfg_.work_us)) + p.muted(" µs CPU") + dot +
                                                p.num(std::to_string(cfg_.block_us)) + p.muted(" µs blocking")));

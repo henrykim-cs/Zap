@@ -24,6 +24,7 @@ def inject(block_id: str, data, html_path: Path = DASHBOARD) -> bool:
         print(f"warning: {html_path} has no <script id=\"{block_id}\"> block; data not embedded")
         return False
     html_path.write_text(new, encoding="utf-8")
-    print(f"embedded {block_id} ({len(payload) / 1024:.1f} KiB) into {html_path.relative_to(ROOT)}"
+    shown = html_path.relative_to(ROOT) if html_path.resolve().is_relative_to(ROOT) else html_path
+    print(f"embedded {block_id} ({len(payload) / 1024:.1f} KiB) into {shown}"
           " -- rebuild to update the copy served by tcp_server")
     return True

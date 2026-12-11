@@ -9,27 +9,41 @@
 // echoes it back, so latency is computed from the response alone.
 //
 //   ./load_client --conns 1000 --threads 2 --duration 10 --size 64 --pipeline 1
+//
+// Options for efficiency measurements (used by scripts/bench_android.py):
+//   --rate R          cap the total send rate at R requests/s (a token bucket per thread),
+//                     to compare CPU use at the same load
+//   --cpus LIST       run the client only on these CPUs
+//   --server-pid PID  report that process's CPU time, peak memory and threads over the
+//                     measured window, and requests per CPU-second
+//   --sample-cpus L   average the clock of these CPUs over the window (cpufreq)
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/epoll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <latch>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "net/chunk_pool.hpp"
 #include "net/common.hpp"
+#include "net/cpu.hpp"
 #include "net/histogram.hpp"
 #include "net/protocol.hpp"
 #include "net/term.hpp"
@@ -48,15 +62,22 @@ struct Options {
     unsigned size = 64;  // payload bytes (>= 16)
     unsigned pipeline = 1;
     double connect_timeout = 15;
+    double rate = 0;  // total requests/s across all connections; 0 = as fast as replies allow
     bool json = false;
     std::string label;
+    std::vector<int> cpus;         // pin the client here (empty = no pinning)
+    int server_pid = 0;            // sample this process during the window (0 = off)
+    std::vector<int> sample_cpus;  // average these CPUs' clocks during the window
 };
+
+std::uint64_t to_ns(double seconds) { return static_cast<std::uint64_t>(seconds * 1e9); }
 
 struct Conn {
     explicit Conn(ChunkPool* p) : in(p), out(p) {}
     int fd = -1;
     bool connected = false;
     bool dead = false;
+    bool waiting = false;  // queued for a rate-limit token
     unsigned outstanding = 0;
     std::uint64_t seq = 0;
     Buffer in;
@@ -77,7 +98,13 @@ struct alignas(kCacheLine) WorkerResult {
 class Worker {
 public:
     Worker(const Options& o, unsigned nconns, const sockaddr_in& addr, std::latch& ready, WorkerResult& res)
-        : o_(o), nconns_(nconns), addr_(addr), ready_(ready), res_(res), pool_(16 * 1024) {}
+        : o_(o), nconns_(nconns), addr_(addr), ready_(ready), res_(res), pool_(16 * 1024) {
+        if (o.rate > 0) {
+            const double per_thread = o.rate / o.threads;
+            rate_per_ns_ = per_thread / 1e9;
+            burst_ = std::max(1.0, per_thread * 0.002);  // at most 2 ms of sends banked
+        }
+    }
 
     void run() {
         epfd_ = ::epoll_create1(EPOLL_CLOEXEC);
@@ -92,8 +119,10 @@ public:
 
         // Phase 2: traffic.
         const std::uint64_t start = now_ns();
-        measure_from_ = start + static_cast<std::uint64_t>(o_.warmup * 1e9);
-        const std::uint64_t end = measure_from_ + static_cast<std::uint64_t>(o_.duration * 1e9);
+        measure_from_ = start + to_ns(o_.warmup);
+        const std::uint64_t end = measure_from_ + to_ns(o_.duration);
+        refill_ns_ = start;
+        tokens_ = burst_;
         for (auto& c : conns_)
             if (c->connected && !c->dead) fill(*c);
 
@@ -101,7 +130,7 @@ public:
         for (;;) {
             const std::uint64_t now = now_ns();
             if (now >= end) break;
-            const int n = ::epoll_wait(epfd_, evs, 512, 20);
+            const int n = ::epoll_wait(epfd_, evs, 512, wait_ms());
             for (int i = 0; i < n; ++i) {
                 Conn& c = *static_cast<Conn*>(evs[i].data.ptr);
                 if (c.dead) continue;
@@ -112,6 +141,7 @@ public:
                 if (evs[i].events & EPOLLIN) on_read(c);
                 if (!c.dead && (evs[i].events & EPOLLOUT)) flush(c);
             }
+            if (rate_per_ns_ > 0) release_waiting();
         }
         res_.measured_s = static_cast<double>(end - measure_from_) / 1e9;
         for (auto& c : conns_)
@@ -154,7 +184,7 @@ private:
     }
 
     void connect_phase() {
-        const std::uint64_t deadline = now_ns() + static_cast<std::uint64_t>(o_.connect_timeout * 1e9);
+        const std::uint64_t deadline = now_ns() + to_ns(o_.connect_timeout);
         auto pending = [&] {
             unsigned p = 0;
             for (auto& c : conns_) p += (!c->connected && !c->dead);
@@ -185,9 +215,49 @@ private:
             }
     }
 
+    // --- rate limit: a token bucket per thread -------------------------------------
+    void refill() {
+        const std::uint64_t now = now_ns();
+        tokens_ = std::min(burst_, tokens_ + static_cast<double>(now - refill_ns_) * rate_per_ns_);
+        refill_ns_ = now;
+    }
+
+    bool take_token() {
+        refill();
+        if (tokens_ < 1.0) return false;
+        tokens_ -= 1.0;
+        return true;
+    }
+
+    // Lets queued connections send, oldest first, as far as the bucket allows.
+    void release_waiting() {
+        while (!waiting_.empty()) {
+            refill();
+            if (tokens_ < 1.0) return;
+            Conn* c = waiting_.front();
+            waiting_.pop_front();
+            c->waiting = false;
+            if (!c->dead) fill(*c);
+        }
+    }
+
+    // How long epoll may sleep: until the next token is due when connections are waiting.
+    int wait_ms() const {
+        if (rate_per_ns_ <= 0 || waiting_.empty()) return 20;
+        const double ns = std::max(0.0, 1.0 - tokens_) / rate_per_ns_;
+        return std::clamp(static_cast<int>(std::ceil(ns / 1e6)), 1, 20);
+    }
+
     void fill(Conn& c) {
         const std::size_t frame = kHeaderSize + o_.size;
         while (c.outstanding < o_.pipeline) {
+            if (rate_per_ns_ > 0 && !take_token()) {
+                if (!c.waiting) {
+                    c.waiting = true;
+                    waiting_.push_back(&c);
+                }
+                break;
+            }
             c.out.ensure_writable(frame);
             char* p = c.out.write_ptr();
             put_u32(p, o_.size);
@@ -277,16 +347,87 @@ private:
     int epfd_ = -1;
     std::uint64_t measure_from_ = 0;
     std::vector<std::unique_ptr<Conn>> conns_;
+    double rate_per_ns_ = 0;  // 0 = no rate limit
+    double burst_ = 1;
+    double tokens_ = 0;
+    std::uint64_t refill_ns_ = 0;
+    std::deque<Conn*> waiting_;
 };
+
+// What the sampler thread measured over the same window the workers count.
+struct Sample {
+    bool server_ok = false;
+    double server_cpu_s = 0;
+    std::uint64_t server_peak_rss_kb = 0;
+    std::uint64_t server_threads = 0;
+    double client_cpu_s = 0;
+    double window_s = 0;
+    std::vector<std::pair<int, double>> mhz;  // CPU, mean clock in MHz
+};
+
+double self_cpu_seconds() {
+    rusage ru{};
+    ::getrusage(RUSAGE_SELF, &ru);
+    auto sec = [](const timeval& tv) { return static_cast<double>(tv.tv_sec) + static_cast<double>(tv.tv_usec) / 1e6; };
+    return sec(ru.ru_utime) + sec(ru.ru_stime);
+}
+
+void sleep_until_ns(std::uint64_t t) {
+    const std::uint64_t now = now_ns();
+    if (t > now) std::this_thread::sleep_for(std::chrono::nanoseconds(t - now));
+}
+
+// Joins the start rendezvous like a worker, then samples at the start and end of the
+// measured window (and the CPU clocks every 100 ms in between).
+void sample_window(const Options& o, std::latch& ready, Sample& out) {
+    ready.arrive_and_wait();
+    const std::uint64_t from = now_ns() + to_ns(o.warmup);
+    const std::uint64_t to = from + to_ns(o.duration);
+    sleep_until_ns(from);
+
+    const std::optional<double> s0 = o.server_pid > 0 ? process_cpu_seconds(o.server_pid) : std::nullopt;
+    const double c0 = self_cpu_seconds();
+    std::vector<double> sum(o.sample_cpus.size(), 0.0);
+    std::vector<unsigned> count(o.sample_cpus.size(), 0);
+    for (;;) {
+        for (std::size_t i = 0; i < o.sample_cpus.size(); ++i)
+            if (const auto f = cpu_freq_mhz(o.sample_cpus[i])) {
+                sum[i] += *f;
+                ++count[i];
+            }
+        const std::uint64_t now = now_ns();
+        if (now >= to) break;
+        sleep_until_ns(std::min<std::uint64_t>(to, now + 100'000'000));
+    }
+    const std::optional<double> s1 = o.server_pid > 0 ? process_cpu_seconds(o.server_pid) : std::nullopt;
+    out.client_cpu_s = self_cpu_seconds() - c0;
+    out.window_s = o.duration;
+    if (s0 && s1) {
+        out.server_ok = true;
+        out.server_cpu_s = *s1 - *s0;
+        out.server_peak_rss_kb = process_status_value(o.server_pid, "VmHWM").value_or(0);
+        out.server_threads = process_status_value(o.server_pid, "Threads").value_or(0);
+    }
+    for (std::size_t i = 0; i < o.sample_cpus.size(); ++i)
+        if (count[i] > 0) out.mhz.emplace_back(o.sample_cpus[i], sum[i] / count[i]);
+}
+
+double mean_mhz(const Sample& s) {
+    double total = 0;
+    for (const auto& [cpu, mhz] : s.mhz) total += mhz;
+    return s.mhz.empty() ? 0 : total / static_cast<double>(s.mhz.size());
+}
 
 void usage(const char* a) {
     std::fprintf(stderr,
                  "usage: %s [--host H] [--port N] [--conns N] [--threads N] [--duration S]\n"
-                 "          [--warmup S] [--size BYTES>=16] [--pipeline N] [--json] [--label TEXT]\n",
+                 "          [--warmup S] [--size BYTES>=16] [--pipeline N] [--rate REQ_PER_S]\n"
+                 "          [--cpus LIST] [--server-pid PID] [--sample-cpus LIST] [--json] [--label TEXT]\n",
                  a);
 }
 
-void print_pretty(const Options& o, const WorkerResult& t, double secs, double rps, double mbps, bool color) {
+void print_pretty(const Options& o, const WorkerResult& t, const Sample& s, double secs, double rps, double mbps,
+                  bool color) {
     using term::fixed;
     using term::group;
     const term::Painter p(color);
@@ -303,14 +444,32 @@ void print_pretty(const Options& o, const WorkerResult& t, double secs, double r
                                        p.muted(" s") + dot + p.num(group(o.size)) + p.muted(" B payload") + dot +
                                        p.muted("pipeline ") + p.num(group(o.pipeline))));
     lines.push_back(kv("throughput", p.num(fixed(rps, 0)) + p.muted(" req/s") + dot + p.num(fixed(mbps, 2)) +
-                                         p.muted(" MB/s each way")));
+                                         p.muted(" MB/s each way") +
+                                         (o.rate > 0 ? dot + p.muted("capped at ") + p.num(fixed(o.rate, 0)) : "")));
     lines.push_back(kv("latency µs", p.muted("p50 ") + us(h.percentile(0.50)) + dot + p.muted("p90 ") +
                                          us(h.percentile(0.90)) + dot + p.muted("p99 ") + us(h.percentile(0.99)) +
                                          dot + p.muted("p99.9 ") + us(h.percentile(0.999))));
     lines.push_back(kv("", p.muted("min ") + us(h.min()) + dot + p.muted("mean ") +
                                p.num(fixed(h.mean() / 1000.0, 1)) + dot + p.muted("max ") + us(h.max())));
+    if (s.server_ok && s.server_cpu_s > 0)
+        lines.push_back(kv("server cpu", p.num(fixed(s.server_cpu_s / s.window_s, 2)) + p.muted(" cores") + dot +
+                                             p.num(fixed(t.completed / s.server_cpu_s, 0)) +
+                                             p.muted(" req per CPU-second") + dot +
+                                             p.num(fixed(s.server_peak_rss_kb / 1024.0, 1)) + p.muted(" MB peak")));
+    if (!s.mhz.empty())
+        lines.push_back(kv("cpu clock", p.num(fixed(mean_mhz(s), 0)) + p.muted(" MHz mean on CPUs ") +
+                                            p.num(format_cpu_list(o.sample_cpus))));
     const std::string title = "load test · " + o.host + ":" + std::to_string(o.port);
     std::fputs(term::box(p, title, lines).c_str(), stdout);
+}
+
+std::vector<int> cpu_list_arg(const char* flag, const char* text) {
+    const auto cpus = parse_cpu_list(text);
+    if (!cpus) {
+        std::fprintf(stderr, "bad %s list '%s' (expected e.g. 4-7 or 0,2)\n", flag, text);
+        std::exit(2);
+    }
+    return *cpus;
 }
 
 }  // namespace
@@ -334,6 +493,10 @@ int main(int argc, char** argv) {
         else if (a == "--warmup") o.warmup = std::atof(next());
         else if (a == "--size") o.size = static_cast<unsigned>(std::atoi(next()));
         else if (a == "--pipeline") o.pipeline = static_cast<unsigned>(std::atoi(next()));
+        else if (a == "--rate") o.rate = std::max(0.0, std::atof(next()));
+        else if (a == "--cpus") o.cpus = cpu_list_arg("--cpus", next());
+        else if (a == "--server-pid") o.server_pid = std::atoi(next());
+        else if (a == "--sample-cpus") o.sample_cpus = cpu_list_arg("--sample-cpus", next());
         else if (a == "--label") o.label = next();
         else if (a == "--json") o.json = true;
         else {
@@ -353,15 +516,32 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    // Pin before any thread exists, so every worker inherits the mask.
+    if (!o.cpus.empty()) {
+        const std::vector<int> got = pin_to_cpus(o.cpus);
+        if (got.empty()) {
+            std::fprintf(stderr, "cannot run on CPUs %s: %s\n", format_cpu_list(o.cpus).c_str(), std::strerror(errno));
+            return 1;
+        }
+        if (got != o.cpus)
+            std::fprintf(stderr, "note: running on CPUs %s; the others are outside this process's cpuset\n",
+                         format_cpu_list(got).c_str());
+    }
+    if (o.server_pid > 0 && !process_cpu_seconds(o.server_pid))
+        std::fprintf(stderr, "warning: cannot read /proc/%d/stat; server CPU will not be reported\n", o.server_pid);
+    const bool sampling = o.server_pid > 0 || !o.sample_cpus.empty();
+
     std::vector<WorkerResult> results(o.threads);
     std::vector<std::unique_ptr<Worker>> workers;
-    std::latch ready(o.threads);
+    std::latch ready(static_cast<std::ptrdiff_t>(o.threads + (sampling ? 1 : 0)));
     for (unsigned t = 0; t < o.threads; ++t) {
         const unsigned n = o.conns / o.threads + (t < o.conns % o.threads ? 1 : 0);
         workers.push_back(std::make_unique<Worker>(o, n, addr, ready, results[t]));
     }
+    Sample sample;
     std::vector<std::thread> threads;
     for (auto& w : workers) threads.emplace_back([&w] { w->run(); });
+    if (sampling) threads.emplace_back([&] { sample_window(o, ready, sample); });
     for (auto& t : threads) t.join();
 
     WorkerResult total;
@@ -380,20 +560,51 @@ int main(int argc, char** argv) {
     const double mbps = total.bytes / secs / 1e6;
     const Histogram& h = total.hist;
     auto us = [](std::uint64_t ns) { return ns / 1000.0; };
+    const std::string client_cpus = format_cpu_list(current_affinity());
 
     const term::Mode mode = term::detect(stdout);
     if (o.json) {
-        std::printf(
-            "{\"label\":\"%s\",\"conns\":%u,\"threads\":%u,\"size\":%u,\"pipeline\":%u,\"connected\":%lu,"
-            "\"connect_failed\":%lu,\"errors\":%lu,\"bad\":%lu,\"requests\":%lu,\"seconds\":%.3f,"
-            "\"rps\":%.1f,\"mb_per_s\":%.2f,\"lat_us\":{\"min\":%.1f,\"mean\":%.1f,\"p50\":%.1f,"
-            "\"p90\":%.1f,\"p99\":%.1f,\"p999\":%.1f,\"max\":%.1f}}\n",
-            o.label.c_str(), o.conns, o.threads, o.size, o.pipeline, total.connected, total.connect_failed,
-            total.errors, total.bad_responses, total.completed, secs, rps, mbps, us(h.min()), h.mean() / 1000.0,
-            us(h.percentile(0.50)), us(h.percentile(0.90)), us(h.percentile(0.99)), us(h.percentile(0.999)),
-            us(h.max()));
+        std::string j;
+        char buf[1024];
+        std::snprintf(
+            buf, sizeof buf,
+            "{\"label\":\"%s\",\"conns\":%u,\"threads\":%u,\"size\":%u,\"pipeline\":%u,\"rate\":%.1f,"
+            "\"cpus\":\"%s\",\"connected\":%lu,\"connect_failed\":%lu,\"errors\":%lu,\"bad\":%lu,\"requests\":%lu,"
+            "\"seconds\":%.3f,\"rps\":%.1f,\"mb_per_s\":%.2f,\"lat_us\":{\"min\":%.1f,\"mean\":%.1f,\"p50\":%.1f,"
+            "\"p90\":%.1f,\"p99\":%.1f,\"p999\":%.1f,\"max\":%.1f}",
+            o.label.c_str(), o.conns, o.threads, o.size, o.pipeline, o.rate, client_cpus.c_str(), total.connected,
+            total.connect_failed, total.errors, total.bad_responses, total.completed, secs, rps, mbps, us(h.min()),
+            h.mean() / 1000.0, us(h.percentile(0.50)), us(h.percentile(0.90)), us(h.percentile(0.99)),
+            us(h.percentile(0.999)), us(h.max()));
+        j += buf;
+        if (sampling) {
+            std::snprintf(buf, sizeof buf, ",\"client_cpu_s\":%.3f", sample.client_cpu_s);
+            j += buf;
+        }
+        if (sample.server_ok) {
+            const double per_cpu_s = sample.server_cpu_s > 0 ? total.completed / sample.server_cpu_s : 0;
+            std::snprintf(buf, sizeof buf,
+                          ",\"server\":{\"pid\":%d,\"cpu_s\":%.3f,\"cpu_util\":%.4f,\"req_per_cpu_s\":%.1f,"
+                          "\"peak_rss_kb\":%lu,\"threads\":%lu}",
+                          o.server_pid, sample.server_cpu_s, sample.server_cpu_s / sample.window_s, per_cpu_s,
+                          static_cast<unsigned long>(sample.server_peak_rss_kb),
+                          static_cast<unsigned long>(sample.server_threads));
+            j += buf;
+        }
+        if (!sample.mhz.empty()) {
+            std::snprintf(buf, sizeof buf, ",\"mhz\":{\"mean\":%.1f,\"cpus\":{", mean_mhz(sample));
+            j += buf;
+            for (std::size_t i = 0; i < sample.mhz.size(); ++i) {
+                std::snprintf(buf, sizeof buf, "%s\"%d\":%.1f", i ? "," : "", sample.mhz[i].first,
+                              sample.mhz[i].second);
+                j += buf;
+            }
+            j += "}}";
+        }
+        j += "}\n";
+        std::fputs(j.c_str(), stdout);
     } else if (mode.pretty) {
-        print_pretty(o, total, secs, rps, mbps, mode.color);
+        print_pretty(o, total, sample, secs, rps, mbps, mode.color);
     } else {
         std::printf("connections : %lu established, %lu failed, %lu errors, %lu bad responses\n", total.connected,
                     total.connect_failed, total.errors, total.bad_responses);
@@ -403,6 +614,13 @@ int main(int argc, char** argv) {
         std::printf("latency (us): min %.1f  mean %.1f  p50 %.1f  p90 %.1f  p99 %.1f  p99.9 %.1f  max %.1f\n",
                     us(h.min()), h.mean() / 1000.0, us(h.percentile(0.50)), us(h.percentile(0.90)),
                     us(h.percentile(0.99)), us(h.percentile(0.999)), us(h.max()));
+        if (sample.server_ok && sample.server_cpu_s > 0)
+            std::printf("server cpu  : %.2f cores, %.0f req per CPU-second, peak RSS %.1f MB\n",
+                        sample.server_cpu_s / sample.window_s, total.completed / sample.server_cpu_s,
+                        sample.server_peak_rss_kb / 1024.0);
+        if (!sample.mhz.empty())
+            std::printf("cpu clock   : %.0f MHz mean on CPUs %s\n", mean_mhz(sample),
+                        format_cpu_list(o.sample_cpus).c_str());
     }
     return (total.connected == 0 || total.bad_responses > 0) ? 1 : 0;
 }

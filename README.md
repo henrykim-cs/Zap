@@ -50,15 +50,17 @@ flowchart LR
 | Dashboard | `web/dashboard.html` | One self-contained page (no CDN, no build step), compiled into the binary by CMake. |
 | `load_client` | `src/apps/load_client.cpp` | Multi-threaded epoll load generator: thousands of non-blocking connects, pipelining, per-request RTT, JSON output. |
 | `baseline_server` | `src/apps/baseline_server.cpp` | Naive blocking thread-per-connection server, kept for comparison. |
+| CPU helpers | `src/net/cpu.{hpp,cpp}` | `--cpus` pinning through `sched_setaffinity` (Android's libc has no `pthread_setaffinity_np`), per-process CPU time and peak memory from `/proc`, and CPU clocks from cpufreq. |
+| `linksim` | `src/apps/linksim.cpp` | Userspace link emulator (TCP proxy adding delay, jitter, a bandwidth cap and loss) used for the 5G, Wi-Fi and Bluetooth profiles. |
 
 ---
 
 ## Dashboard
 
-Start the server with `--http-port` and open the URL it prints:
+Start the server with `--http-port`, then open the URL it prints (here http://127.0.0.1:9080):
 
 ```bash
-./build/tcp_server --io-threads 4 --http-port 9080      # then open http://127.0.0.1:9080
+./build/tcp_server --io-threads 4 --http-port 9080
 ```
 
 The page polls `GET /api/stats` once a second and shows throughput, connections, memory,
@@ -189,14 +191,17 @@ ulimit -n 20000
 
 Server options: `--io-threads N`, `--workers N` (0 = handle inline), `--work-us N` (simulated
 CPU work), `--block-us N` (simulated blocking call such as a DB query), `--queue N`,
-`--max-frame BYTES`, `--stats SECONDS`, `--http-port N`, `--http-bind ADDR`.
+`--max-frame BYTES`, `--stats SECONDS`, `--http-port N`, `--http-bind ADDR`, `--cpus LIST`
+(run only on these CPUs, e.g. `4-7`; the default event-loop count follows the allowed CPUs).
 Client options: `--conns`, `--threads`, `--duration`, `--warmup`, `--size`, `--pipeline`,
-`--json`.
+`--json`, plus `--rate N` (cap the total send rate, to compare CPU use at the same load),
+`--cpus LIST`, `--server-pid PID` (report that process's CPU time, requests per CPU-second and
+peak memory over the measured window) and `--sample-cpus LIST` (average those CPUs' clocks).
 
 ## Tests
 
 ```bash
-./build/tests                                                       # 15 tests
+./build/tests
 cmake -S . -B build-asan -DSANITIZE=address,undefined && cmake --build build-asan --target tests && ./build-asan/tests
 cmake -S . -B build-tsan -DSANITIZE=thread            && cmake --build build-tsan --target tests && ./build-tsan/tests
 ```
@@ -204,23 +209,141 @@ cmake -S . -B build-tsan -DSANITIZE=thread            && cmake --build build-tsa
 Unit tests cover framing (every partial-frame cut point, oversized rejection), the chunk pool
 (alignment, reuse, no growth on reuse), buffers (lazy acquire, heap spill, compaction), the
 histogram (bucket monotonicity, percentile error < 2%, merge), the thread pool (10,000 tasks,
-bounded-queue rejection), and terminal formatting (digit grouping, ANSI-aware width, aligned
-boxes). Integration tests run a real server in-process in **both inline and worker-pool modes**
-and check: byte-at-a-time writes, 300 pipelined frames of mixed sizes (0 B to 100 KB) returned
+bounded-queue rejection), terminal formatting (digit grouping, ANSI-aware width, aligned
+boxes), and the CPU helpers (CPU-list parsing, pinning a thread and reading it back, process CPU
+time and memory from `/proc`); 17 tests in all. Integration tests run a real server in-process
+in **both inline and worker-pool modes** and check: byte-at-a-time writes, 300 pipelined frames of mixed sizes (0 B to 100 KB) returned
 in order, 400 concurrent clients across 16 threads, protocol-error disconnects, half-close, and
 that every buffer chunk is back in its pool afterwards. The HTTP test checks `/api/stats` against
 real connections, that `/` is byte-identical to the embedded page with a CSP header, 404/405/400
 handling, `HEAD`, and that an idle pre-connect doesn't block other requests.
 All pass clean under **AddressSanitizer + UBSan** and **ThreadSanitizer**.
 
+## ARM (aarch64)
+
+The code has no x86-specific parts, and CI builds and tests it on both x86-64 and arm64
+(GitHub's `ubuntu-24.04-arm` runners), including ThreadSanitizer on arm64, where the weaker
+memory model makes data races easier to expose. To cross-compile locally:
+
+```bash
+sudo apt install g++-aarch64-linux-gnu qemu-user
+cmake -S . -B build-arm -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake
+cmake --build build-arm -j
+QEMU_LD_PREFIX=/usr/aarch64-linux-gnu qemu-aarch64 build-arm/tests
+```
+
+All tests pass this way. Emulated runs only prove correctness: performance numbers from
+`qemu` are meaningless. For real arm64 numbers, run the **CI** workflow manually
+(Actions, "Run workflow", tick *benchmark*): it runs `scripts/bench.py` on an x86-64 and an arm64
+runner and uploads `results.json` and `BENCHMARKS.md` for each as artifacts. Shared CI runners
+are noisy and small, so treat those as an architecture comparison, not as peak throughput.
+
+## Android (Snapdragon phones)
+
+Android runs a Linux kernel, so `epoll`, `eventfd`, `signalfd` and `timerfd` behave as they do on
+a server, and Zap builds with the Android NDK without platform-specific code paths. Two choices
+keep it that way: CPU pinning uses `sched_setaffinity` before any thread starts (new threads
+inherit the mask), because Android's libc (Bionic) has no `pthread_setaffinity_np`; and `linksim`
+times deliveries with a `timerfd` instead of `epoll_pwait2`, which older Android libcs lack. The
+minimum is Android 10 (API 29). CI builds `arm64-v8a` and `x86_64` with the NDK on every push,
+uploads the binaries as artifacts (`zap-android-arm64-v8a`), and runs the unit tests and a short
+benchmark inside an x86_64 Android emulator.
+
+### Benchmark it on a phone
+
+On the phone, enable Developer options, then USB debugging and Stay awake. On a Mac:
+
+```bash
+brew install cmake
+brew install --cask android-platform-tools android-ndk
+scripts/android_build.sh
+adb devices
+python3 scripts/bench_android.py
+```
+
+Accept the USB debugging prompt on the phone the first time `adb devices` runs. An NDK installed
+through Android Studio (SDK Manager, SDK Tools, NDK) is found automatically. To skip the NDK, download
+the `zap-android-arm64-v8a` artifact from a CI run and pass its folder with `--build`.
+
+The script pushes the binaries to a `zap` folder in `/data/local/tmp` (nothing is installed, and
+`--cleanup` removes it), runs the unit tests on the phone, reads the CPU clusters (frequency
+domains) from sysfs, and then measures, in about ten minutes (`--quick` takes about one):
+
+- **One core of each cluster.** The server is pinned to a single core of each cluster and the load
+  client to two of the fastest cores outside it, at full load. It reports requests/s, latency,
+  requests per CPU-second, the core's average clock during the run, and approximate CPU cycles per
+  request.
+- **A fixed load.** The same cores at 10% and 50% of the slowest core's maximum, to compare CPU use
+  and latency when nothing is saturated.
+- **1,000 connections** with the server on the fastest half of the cores.
+
+Runs are interleaved across clusters and repeated (the median is kept) with cool-downs between
+them, and the battery temperature is logged, because phones throttle as they warm up. Results go to
+`results/ANDROID.md` and `results/android.json` and appear as a new section of the dashboard's
+Benchmarks tab.
+
+**What this measures, and what it doesn't.** Server and client both run on the phone over
+loopback, so this is about how each kind of core handles the server's work (system calls, the TCP
+stack, the event loop), not about the radio. Cycles per request (CPU time × average clock ÷
+requests) is an estimate: it includes kernel networking work for both directions, and the clock is
+sampled every 100 ms. Some phones don't let `adb` read CPU clocks; the dashboard then shows
+requests per CPU-second instead. Clusters are labelled by core count and clock rather than "big"
+and "little", since recent Snapdragon 8 Elite chips pair two prime cores with six performance cores
+and have no small efficiency cores. If the phone confines the `adb` shell to some cores (its
+cpuset), the script uses those and records which.
+
+## Network profiles (5G, Wi-Fi, Bluetooth)
+
+Zap speaks TCP, so anything that carries IP can carry it. To see how it behaves over wireless
+links, `scripts/bench_links.py` runs the server behind **linksim**, a small userspace link
+emulator, and measures each profile with the same load client:
+
+```bash
+python3 scripts/bench_links.py
+```
+
+It takes about 4 minutes (`--quick`: about 30 s) and writes `results/links.json` and
+`results/LINKS.md`.
+
+| Profile | RTT | Jitter | Loss | Up / down |
+|---|---|---|---|---|
+| Wi-Fi 6, good signal | 6 ms | 4 ms | 0.2% | 300 / 400 Mbit/s |
+| 5G mid-band, good coverage | 25 ms | 15 ms | 0.3% | 60 / 250 Mbit/s |
+| 5G cell edge or congested | 60 ms | 40 ms | 1.5% | 8 / 40 Mbit/s |
+| Bluetooth Classic (PAN) | 45 ms | 25 ms | 1.0% | 1 / 1 Mbit/s |
+
+The values are approximations taken from published measurement ranges (field studies of deployed
+5G report roughly 6 to 40 ms round trips with large jitter spikes), not guarantees. Edit
+`scripts/link_profiles.json` to model a specific network. Bluetooth Classic carries IP over its PAN
+profile, with at most 7 active peers, so that profile stops at 7 connections.
+
+What the results show: with one request in flight per connection, throughput is connections divided
+by RTT until the link's bandwidth runs out (the `model req/s` column in `results/LINKS.md`), so
+Wi-Fi 6 with 128 connections handles about 20,000 req/s and a poor 5G cell about 1,900. Loss does
+not lower the median much but pushes p99 up several times (about 240 ms on the poor cell), because a
+lost packet stalls everything behind it on that connection. With 4 KiB payloads the slow links hit
+their bandwidth cap and latency becomes queueing delay.
+
+**Limits of the emulation.** linksim models delay, jitter, a shared bandwidth cap per direction and
+loss; it does not model radio behaviour such as handover, interference, retransmission scheduling
+or power saving. It is a proxy, so it terminates both TCP connections and cannot drop real packets:
+a lost chunk is instead delayed by a retransmission penalty of max(3 x RTT, 30 ms), capped at
+200 ms. The TCP handshake is not delayed. For packet-level realism on a Linux machine with
+`sch_netem`, `sudo scripts/netem_profiles.sh wifi6` (or `5g_mid`, `5g_edge`, `bt_classic`) applies
+the same profiles to the loopback interface with the kernel's emulator, and `clear` removes them.
+
 ## Benchmarks
 
 ```bash
-python3 scripts/bench.py            # ~4 minutes; writes results/ and embeds the data in the dashboard
-python3 scripts/record_session.py   # ~70 s; records the replay timeline
-cmake --build build                 # re-embed the updated dashboard
-python3 scripts/screenshots.py      # optional: regenerate docs/*.png (needs Playwright)
+python3 scripts/bench.py
+python3 scripts/record_session.py
+cmake --build build
+python3 scripts/screenshots.py
 ```
+
+`bench.py` (about 4 minutes) writes `results/` and embeds the data in the dashboard;
+`record_session.py` (about 70 s) records the replay timeline; rebuilding re-embeds the updated
+dashboard in `tcp_server`; `screenshots.py` (optional, needs Playwright) regenerates `docs/*.png`.
 
 Full tables are in [`results/BENCHMARKS.md`](results/BENCHMARKS.md). Highlights:
 
@@ -260,7 +383,8 @@ servicing sockets. Throughput scales with pool size until it nears the 200-conne
 - `SO_REUSEPORT` with one listening socket per loop (the kernel load-balances accepts; no acceptor handoff)
 - `io_uring` backend with multishot `recv` and registered buffers, benchmarked against epoll
 - Lock-free MPSC queue for loop inboxes instead of mutex + vector swap
-- CPU pinning (`pthread_setaffinity_np`) and NUMA-aware pools
+- Pinning each event loop to its own core (today `--cpus` pins the whole process), and NUMA-aware pools
+- Energy per request on the phone, from battery current while unplugged (over wireless `adb`)
 - Open-loop (constant-rate) load generation to measure latency without coordinated omission
 - Server-side latency histograms on the dashboard, and a Prometheus `/metrics` endpoint
 - `writev` / zero-copy send (`MSG_ZEROCOPY`) for large payloads
@@ -269,11 +393,15 @@ servicing sockets. Throughput scales with pool size until it nears the 200-conne
 ## Layout
 ```
 src/net/        core library (netcore): event loop, server, thread pool, buffers, protocol,
-                histogram, HTTP endpoint, terminal theme
-src/apps/       tcp_server, load_client, baseline_server
+                histogram, HTTP endpoint, terminal theme, CPU helpers
+src/apps/       tcp_server, load_client, baseline_server, linksim
 web/            dashboard.html (embedded into tcp_server at build time)
 tests/          unit + integration tests (no external framework)
-scripts/        bench.py, record_session.py, screenshots.py, dashboard_data.py
-results/        BENCHMARKS.md, results.json, session.json
+scripts/        bench.py, bench_links.py, link_profiles.json, netem_profiles.sh, record_session.py, screenshots.py,
+                dashboard_data.py, android_build.sh, bench_android.py, android/run_one.sh (runs on the phone)
+results/        BENCHMARKS.md, results.json, session.json, LINKS.md, links.json
+                (ANDROID.md and android.json after a phone run)
 docs/           README images
+cmake/          aarch64-linux-gnu.cmake (cross-compile toolchain for Linux on ARM)
+.github/        CI: x86-64 and arm64 builds, sanitizers, Android NDK builds and an emulator run
 ```

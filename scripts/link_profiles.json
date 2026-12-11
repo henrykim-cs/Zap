@@ -1,0 +1,33 @@
+{
+  "note": "Approximate link characteristics for emulation, chosen from published measurement ranges. They are starting points, not guarantees: edit them to model a specific network. up = client to server, down = server to client.",
+  "profiles": [
+    {
+      "id": "wifi6",
+      "name": "Wi-Fi 6, good signal",
+      "rtt_ms": 6, "jitter_ms": 4, "loss_pct": 0.2, "up_mbit": 300, "down_mbit": 400,
+      "conns": [1, 16, 128, 512],
+      "basis": "Indoor Wi-Fi 6 measurements show single-digit millisecond latency and hundreds of Mbit/s close to the access point."
+    },
+    {
+      "id": "5g_mid",
+      "name": "5G mid-band, good coverage",
+      "rtt_ms": 25, "jitter_ms": 15, "loss_pct": 0.3, "up_mbit": 60, "down_mbit": 250,
+      "conns": [1, 16, 128, 512],
+      "basis": "Field studies of deployed 5G report round-trip latency of roughly 6 to 40 ms, with jitter spikes far above that, and uplink well below downlink."
+    },
+    {
+      "id": "5g_edge",
+      "name": "5G cell edge or congested",
+      "rtt_ms": 60, "jitter_ms": 40, "loss_pct": 1.5, "up_mbit": 8, "down_mbit": 40,
+      "conns": [1, 16, 128, 512],
+      "basis": "A deliberately poor cell: more delay, much more jitter, and about 1.5% loss."
+    },
+    {
+      "id": "bt_classic",
+      "name": "Bluetooth Classic (PAN)",
+      "rtt_ms": 45, "jitter_ms": 25, "loss_pct": 1.0, "up_mbit": 1.0, "down_mbit": 1.0,
+      "conns": [1, 4, 7],
+      "basis": "Bluetooth Classic carries IP over the PAN profile at about 1 to 2 Mbit/s of real throughput, and a piconet has at most 7 active peers."
+    }
+  ]
+}

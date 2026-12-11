@@ -7,7 +7,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
+#include "net/cpu.hpp"
 #include "net/server.hpp"
 
 namespace {
@@ -25,6 +27,7 @@ void usage(const char* argv0) {
                  "  --stats SECONDS     print stats every N seconds (default 0 = off)\n"
                  "  --http-port N       serve the dashboard and /api/stats on this port (default off)\n"
                  "  --http-bind ADDR    dashboard bind address (default 127.0.0.1)\n"
+                 "  --cpus LIST         run only on these CPUs, e.g. 4-7 or 0,2 (default: all allowed)\n"
                  "\n"
                  "Output is colored on a terminal; set NO_COLOR=1 to disable, FORCE_COLOR=1 to force.\n",
                  argv0);
@@ -55,6 +58,23 @@ int main(int argc, char** argv) {
             cfg.http_enabled = true;
             cfg.http_port = static_cast<std::uint16_t>(std::atoi(next()));
         } else if (a == "--http-bind") cfg.http_bind = next();
+        else if (a == "--cpus") {
+            const char* list = next();
+            const auto cpus = net::parse_cpu_list(list);
+            if (!cpus) {
+                std::fprintf(stderr, "bad --cpus list '%s' (expected e.g. 4-7 or 0,2)\n", list);
+                return 2;
+            }
+            // Before start(): every thread the server creates inherits this mask.
+            const std::vector<int> got = net::pin_to_cpus(*cpus);
+            if (got.empty()) {
+                std::fprintf(stderr, "cannot run on CPUs %s: %s\n", list, std::strerror(errno));
+                return 1;
+            }
+            if (got != *cpus)
+                std::fprintf(stderr, "note: running on CPUs %s; the others in %s are outside this process's cpuset\n",
+                             net::format_cpu_list(got).c_str(), list);
+        }
         else {
             usage(argv[0]);
             return a == "-h" || a == "--help" ? 0 : 2;

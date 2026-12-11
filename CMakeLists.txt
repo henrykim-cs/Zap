@@ -9,6 +9,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow)
+# The dashboard is embedded as one long string literal; that is fine for GCC and Clang.
+add_compile_options(-Wno-overlength-strings)
 
 # -DSANITIZE=address,undefined   or   -DSANITIZE=thread
 set(SANITIZE "" CACHE STRING "Sanitizers to enable")
@@ -38,6 +40,7 @@ configure_file(${GENERATED_DIR}/dashboard_html.hpp.in ${GENERATED_DIR}/dashboard
 add_library(netcore STATIC
   src/net/admin_http.cpp
   src/net/common.cpp
+  src/net/cpu.cpp
   src/net/event_loop.cpp
   src/net/server.cpp
   src/net/term.cpp)
@@ -52,6 +55,9 @@ target_link_libraries(load_client PRIVATE netcore)
 
 add_executable(baseline_server src/apps/baseline_server.cpp)
 target_link_libraries(baseline_server PRIVATE netcore)
+
+add_executable(linksim src/apps/linksim.cpp)
+target_link_libraries(linksim PRIVATE netcore)
 
 enable_testing()
 add_executable(tests tests/test_main.cpp)

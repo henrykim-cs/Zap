@@ -1,6 +1,6 @@
 # Benchmark results
 
-Machine: 2 vCPUs, Linux 6.18.44-fc-v1422. Client and server run on the same machine over loopback, so they compete for the same cores. Closed loop: each connection sends its next request when the previous reply arrives.
+Machine: x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 2 vCPUs, Linux 6.18.44-fc-v1422. Client and server run on the same machine over loopback, so they compete for the same cores. Closed loop: each connection sends its next request when the previous reply arrives.
 
 ## A. Connection scaling: epoll reactor vs thread-per-connection
 

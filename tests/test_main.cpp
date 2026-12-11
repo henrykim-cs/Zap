@@ -19,6 +19,7 @@
 
 #include "dashboard_html.hpp"
 #include "net/chunk_pool.hpp"
+#include "net/cpu.hpp"
 #include "net/histogram.hpp"
 #include "net/protocol.hpp"
 #include "net/server.hpp"
@@ -53,6 +54,47 @@ struct Registrar {
     void name()
 
 constexpr auto npos = std::string::npos;
+
+// ---------------------------------------------------------------- cpu
+TEST(cpu_list_parse_and_format) {
+    using net::parse_cpu_list;
+    CHECK(parse_cpu_list("0-3,6") == std::vector<int>({0, 1, 2, 3, 6}));
+    CHECK(parse_cpu_list(" 7 ") == std::vector<int>({7}));
+    CHECK(parse_cpu_list("4-5,2,4") == std::vector<int>({2, 4, 5}));  // sorted, duplicates dropped
+    CHECK(!parse_cpu_list(""));
+    CHECK(!parse_cpu_list("3-1"));
+    CHECK(!parse_cpu_list("1,"));
+    CHECK(!parse_cpu_list("a"));
+    CHECK(!parse_cpu_list("-2"));
+    CHECK(!parse_cpu_list("5000"));
+    CHECK(net::format_cpu_list({6, 0, 1, 2, 3}) == "0-3,6");
+    CHECK(net::format_cpu_list({4}) == "4");
+    CHECK(net::format_cpu_list({}).empty());
+}
+
+TEST(cpu_pinning_and_process_accounting) {
+    // Pin a fresh thread (the mask is per thread) to one allowed CPU and read it back.
+    const std::vector<int> allowed = net::current_affinity();
+    CHECK(!allowed.empty());
+    std::vector<int> pinned;
+    std::thread([&] { pinned = net::pin_to_cpus({allowed.back()}); }).join();
+    CHECK(pinned == std::vector<int>({allowed.back()}));
+    CHECK(net::current_affinity() == allowed);  // the main thread is untouched
+    CHECK(net::pin_to_cpus({}).empty());
+
+    const auto before = net::process_cpu_seconds(static_cast<int>(::getpid()));
+    CHECK(before.has_value());
+    volatile std::uint64_t spin = 0;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(60);
+    while (std::chrono::steady_clock::now() < until) spin = spin + 1;
+    const auto after = net::process_cpu_seconds(static_cast<int>(::getpid()));
+    CHECK(after && before && *after >= *before);
+    CHECK(net::process_status_value(static_cast<int>(::getpid()), "VmHWM").value_or(0) > 0);
+    CHECK(net::process_status_value(static_cast<int>(::getpid()), "Threads").value_or(0) >= 1);
+    CHECK(!net::process_status_value(static_cast<int>(::getpid()), "NoSuchField"));
+    CHECK(!net::process_cpu_seconds(-1));
+    (void)net::cpu_freq_mhz(allowed.front());  // may be absent (VMs); must not crash
+}
 
 // ---------------------------------------------------------------- protocol
 TEST(protocol_roundtrip_and_partial) {

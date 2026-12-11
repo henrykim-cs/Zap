@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      benchmark:
+        description: "Also run the benchmark suite on x86_64 and arm64"
+        type: boolean
+        default: false
+
+jobs:
+  build-test:
+    name: build and test (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+      - name: Test
+        run: ./build/tests
+      - name: Link emulator smoke test
+        run: python3 scripts/bench_links.py --quick --out links-smoke
+
+  android:
+    name: android build (${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with the Android NDK
+        run: scripts/android_build.sh --abi ${{ matrix.abi }} --out build-android-${{ matrix.abi }}
+      - name: Collect the binaries
+        run: |
+          mkdir -p dist
+          for b in tcp_server load_client tests baseline_server linksim; do cp build-android-${{ matrix.abi }}/$b dist/; done
+          cp scripts/android/run_one.sh dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zap-android-${{ matrix.abi }}
+          path: dist/
+
+  android-emulator:
+    name: android emulator (x86_64, API 34)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build for the x86_64 emulator
+        run: scripts/android_build.sh --abi x86_64 --out build-android-x86_64
+      - name: Unit tests and a short benchmark on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          cores: 4
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python3 scripts/bench_android.py --build build-android-x86_64 --quick --out android-smoke --no-dashboard --cleanup
+
+  sanitizers:
+    name: ${{ matrix.name }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: asan-ubsan, san: "address,undefined", os: ubuntu-24.04,     arch: x86_64 }
+          - { name: tsan,       san: "thread",            os: ubuntu-24.04,     arch: x86_64 }
+          - { name: tsan,       san: "thread",            os: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DSANITIZE=${{ matrix.san }}
+      - name: Build
+        run: cmake --build build-san --target tests -j"$(nproc)"
+      - name: Test
+        run: ./build-san/tests
+
+  benchmark:
+    name: benchmark (${{ matrix.arch }})
+    if: github.event_name == 'workflow_dispatch' && inputs.benchmark
+    needs: build-test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(nproc)"
+      - name: Run benchmarks
+        run: |
+          python3 scripts/bench.py --out results/ci-${{ matrix.arch }}
+          python3 scripts/bench_links.py --out results/ci-${{ matrix.arch }}-links
+      - name: Show results
+        run: cat results/ci-${{ matrix.arch }}/BENCHMARKS.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmarks-${{ matrix.arch }}
+          path: |
+            results/ci-${{ matrix.arch }}/
+            results/ci-${{ matrix.arch }}-links/

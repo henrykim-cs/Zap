@@ -6,3 +6,6 @@ __pycache__/
 *.log
 .vscode/
 .idea/
+links-smoke/
+android-smoke/
+dist/
