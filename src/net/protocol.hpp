@@ -8,10 +8,8 @@
 // TCP is a byte stream: one read() may return half a frame or ten frames.
 // parse_frame() is the single place that turns bytes back into messages.
 
-#include <endian.h>
-
+#include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <string_view>
 
 namespace net {
@@ -19,23 +17,25 @@ namespace net {
 inline constexpr std::size_t kHeaderSize = 4;
 inline constexpr std::uint32_t kDefaultMaxFrame = 1u << 20;  // 1 MiB
 
+// Big-endian encode/decode with byte shifts: portable (no <endian.h>, which
+// macOS and iOS lack) and compilers fold each into a single bswap/rev.
 inline void put_u32(char* p, std::uint32_t v) noexcept {
-    v = htobe32(v);
-    std::memcpy(p, &v, sizeof v);
+    p[0] = static_cast<char>(v >> 24);
+    p[1] = static_cast<char>(v >> 16);
+    p[2] = static_cast<char>(v >> 8);
+    p[3] = static_cast<char>(v);
 }
 inline std::uint32_t get_u32(const char* p) noexcept {
-    std::uint32_t v;
-    std::memcpy(&v, p, sizeof v);
-    return be32toh(v);
+    const auto* b = reinterpret_cast<const unsigned char*>(p);
+    return (std::uint32_t{b[0]} << 24) | (std::uint32_t{b[1]} << 16) |
+           (std::uint32_t{b[2]} << 8) | std::uint32_t{b[3]};
 }
 inline void put_u64(char* p, std::uint64_t v) noexcept {
-    v = htobe64(v);
-    std::memcpy(p, &v, sizeof v);
+    put_u32(p, static_cast<std::uint32_t>(v >> 32));
+    put_u32(p + 4, static_cast<std::uint32_t>(v));
 }
 inline std::uint64_t get_u64(const char* p) noexcept {
-    std::uint64_t v;
-    std::memcpy(&v, p, sizeof v);
-    return be64toh(v);
+    return (std::uint64_t{get_u32(p)} << 32) | get_u32(p + 4);
 }
 
 enum class ParseResult { kNeedMore, kFrame, kError };
