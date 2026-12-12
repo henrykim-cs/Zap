@@ -210,9 +210,11 @@ TEST(thread_pool_runs_everything) {
 }
 
 TEST(thread_pool_bounded_queue_rejects) {
-    net::ThreadPool pool(1, 2);
+    // Declared before the pool so they outlive it: the pool's destructor joins
+    // the worker, which may still be reading `release` until it exits.
     std::atomic<bool> release{false};
     std::atomic<int> started{0};
+    net::ThreadPool pool(1, 2);
     CHECK(pool.submit([&] {
         started = 1;
         while (!release) std::this_thread::yield();
