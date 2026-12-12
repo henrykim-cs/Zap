@@ -21,6 +21,27 @@ served by the binary itself**.
 That's 2.7× the throughput at 2.5× lower tail latency, in 24× less memory. The reactor's memory
 barely moves between 10 and 10,000 connections (4.0 → 5.5 MB).
 
+## Who is this for
+
+- **Engineers and hiring teams looking for systems work.** Zap is a complete, measured example
+  of low-level C++20: non-blocking sockets, an edge-triggered event loop per thread,
+  connections owned by one thread so they need no locks, a slab allocator, backpressure and
+  graceful shutdown. For a quick tour, read the numbers above, then
+  [Design decisions](#design-decisions-and-why), then `src/net/event_loop.cpp` and
+  `src/net/platform.cpp`. CI builds and tests it on x86-64, arm64 and an Android emulator, with
+  AddressSanitizer, UBSan and ThreadSanitizer.
+- **Students and developers learning network programming.** Each component is small enough to
+  read in one sitting, and this README explains why each choice was made, including two
+  concurrency bugs the design avoids. The thread-per-connection `baseline_server` is there to
+  compare against, and the dashboard's Benchmarks tab shows the two side by side.
+- **Anyone curious how a server behaves on mobile hardware and wireless links.** The same code
+  builds for Android on ARM, comes with a script that benchmarks each CPU cluster of a
+  Snapdragon phone, and can run behind emulated 5G, Wi-Fi and Bluetooth links.
+- **Not a production server.** It's an echo server with a minimal protocol (length-prefixed
+  frames, no TLS, no authentication), built to demonstrate and measure techniques. For
+  production, use nginx, Envoy, or a library such as Boost.Asio or libuv. Zap shows what they
+  do underneath.
+
 ---
 
 ## Architecture
@@ -177,7 +198,8 @@ never cut short by a RST.
 
 ## Build and run
 
-Requires Linux or macOS, CMake ≥ 3.16, and GCC ≥ 11 or Clang ≥ 14 (C++20).
+Requires Linux, CMake ≥ 3.16, and GCC ≥ 11 or Clang ≥ 14 (C++20). macOS support is in progress;
+see [macOS and iOS](#macos-and-ios).
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -323,12 +345,17 @@ cpuset), the script uses those and records which.
 
 ## macOS and iOS
 
+**Status: in progress.** The kqueue backend described here passes the unit and integration tests
+on Linux (built against libkqueue), but it hasn't been verified on Apple hardware yet: the macOS
+and iOS-simulator CI jobs haven't passed. Until they do, treat the steps below as the intended
+workflow.
+
 Everything platform-specific lives in `src/net/platform.{hpp,cpp}`, which picks `epoll` on Linux
 and Android and `kqueue` on macOS and iOS at compile time. On Apple platforms the event loop uses
 edge-triggered `EV_CLEAR` filters, wakes other threads through a pipe instead of an `eventfd`,
 receives Ctrl-C as an `EVFILT_SIGNAL` event instead of through `signalfd`, sets `SO_NOSIGPIPE`
 where Linux passes `MSG_NOSIGNAL`, and reads memory and thread counts from Mach task info instead
-of `/proc`. So on a Mac it builds and runs natively:
+of `/proc`. The intended way to build and run it on a Mac:
 
 ```bash
 brew install cmake
@@ -339,9 +366,9 @@ cmake --build build -j
 ```
 
 Then, in a second terminal, run `./build/load_client --conns 1000` and open http://127.0.0.1:9080
-to watch it live. CI runs the tests, a loopback load test, AddressSanitizer + UBSan and
-ThreadSanitizer on an Apple Silicon macOS runner, and also cross-compiles the tests for the iOS
-simulator and runs them inside a simulated iPhone.
+to watch it live. The CI workflow has jobs that run the tests, a loopback load test,
+AddressSanitizer + UBSan and ThreadSanitizer on an Apple Silicon macOS runner, and that
+cross-compile the tests for the iOS simulator and run them inside a simulated iPhone.
 
 Differences on Apple platforms: there is no CPU affinity API, so `--cpus` reports that pinning is
 unsupported (Apple's scheduler places threads on performance or efficiency cores by quality of
