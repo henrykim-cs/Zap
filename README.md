@@ -21,6 +21,19 @@ served by the binary itself**.
 That's 2.7× the throughput at 2.5× lower tail latency, in 24× less memory. The reactor's memory
 barely moves between 10 and 10,000 connections (4.0 → 5.5 MB).
 
+## Limits
+
+What these numbers do and do not show:
+
+- **It is an echo server with a minimal protocol** (length-prefixed frames, no TLS, no
+  authentication). Real request handling, encryption and parsing would cost more per request.
+- **The headline numbers come from loopback on 2 vCPUs shared by the client and the server.**
+  No real network is involved, and the client competes with the server for the same cores.
+- **The 5G, Wi-Fi and Bluetooth results come from a userspace emulator** (`linksim`: delay,
+  jitter, a bandwidth cap and loss), not from real radio links.
+- **The load client is closed-loop**, so under overload it can understate tail latency
+  (coordinated omission). See [Reading the numbers honestly](#reading-the-numbers-honestly).
+
 ## Who is this for
 
 - **Engineers and hiring teams looking for systems work.** Zap is a complete, measured example
