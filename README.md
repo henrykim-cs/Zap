@@ -41,8 +41,8 @@ What these numbers do and do not show:
   connections owned by one thread so they need no locks, a slab allocator, backpressure and
   graceful shutdown. For a quick tour, read the numbers above, then
   [Design decisions](#design-decisions-and-why), then `src/net/event_loop.cpp` and
-  `src/net/platform.cpp`. CI builds and tests it on x86-64, arm64 and an Android emulator, with
-  AddressSanitizer, UBSan and ThreadSanitizer.
+  `src/net/platform.cpp`. CI builds and tests it on x86-64, arm64, macOS, the iOS simulator
+  and an Android emulator, with AddressSanitizer, UBSan and ThreadSanitizer.
 - **Students and developers learning network programming.** Each component is small enough to
   read in one sitting, and this README explains why each choice was made, including two
   concurrency bugs the design avoids. The thread-per-connection `baseline_server` is there to
@@ -211,8 +211,8 @@ never cut short by a RST.
 
 ## Build and run
 
-Requires Linux, CMake ≥ 3.16, and GCC ≥ 11 or Clang ≥ 14 (C++20). macOS support is in progress;
-see [macOS and iOS](#macos-and-ios).
+Requires Linux or macOS, CMake ≥ 3.16, and GCC ≥ 11 or Clang ≥ 14 (C++20). For macOS and the
+iOS simulator, see [macOS and iOS](#macos-and-ios).
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -358,17 +358,16 @@ cpuset), the script uses those and records which.
 
 ## macOS and iOS
 
-**Status: in progress.** The kqueue backend described here passes the unit and integration tests
-on Linux (built against libkqueue), but it hasn't been verified on Apple hardware yet: the macOS
-and iOS-simulator CI jobs haven't passed. Until they do, treat the steps below as the intended
-workflow.
+**Status: verified on macOS and the iOS simulator.** CI builds the kqueue backend on an Apple
+Silicon macOS runner and passes the unit and integration tests, a loopback load test,
+AddressSanitizer + UBSan and ThreadSanitizer there, and runs the tests inside a simulated iPhone.
 
 Everything platform-specific lives in `src/net/platform.{hpp,cpp}`, which picks `epoll` on Linux
 and Android and `kqueue` on macOS and iOS at compile time. On Apple platforms the event loop uses
 edge-triggered `EV_CLEAR` filters, wakes other threads through a pipe instead of an `eventfd`,
 receives Ctrl-C as an `EVFILT_SIGNAL` event instead of through `signalfd`, sets `SO_NOSIGPIPE`
 where Linux passes `MSG_NOSIGNAL`, and reads memory and thread counts from Mach task info instead
-of `/proc`. The intended way to build and run it on a Mac:
+of `/proc`. To build and run it on a Mac:
 
 ```bash
 brew install cmake
